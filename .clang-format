@@ -1,0 +1,17 @@
+BasedOnStyle: Chromium
+IndentWidth: 2
+MaxEmptyLinesToKeep: 1
+TabWidth: 2
+UseTab: Never
+SpaceBeforeParens: Never
+
+AlignAfterOpenBracket: true
+BinPackArguments: false
+BinPackParameters: false
+AllowAllArgumentsOnNextLine: true
+AllowAllParametersOfDeclarationOnNextLine: true
+
+BreakAfterOpenBracketFunction: true
+BreakBeforeCloseBracketFunction: true
+BreakAfterOpenBracketIf: true
+BreakBeforeCloseBracketIf: true
