@@ -29,6 +29,7 @@ target_sources(
 target_sources(
   state PUBLIC FILE_SET CXX_MODULES FILES
   src/parser.cppm
+  src/semantic_validator.cppm
   src/token_type.cppm
   src/tokenizer.cppm
   src/type_flag.cppm

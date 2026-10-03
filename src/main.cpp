@@ -7,6 +7,7 @@ import tokenizer;
 import token_type;
 import parser;
 import type_flag;
+import semantic_validator;
 
 #ifdef _WIN32
 #  include <windows.h>
@@ -34,12 +35,17 @@ auto main([[maybe_unused]] int argc, [[maybe_unused]] char* argv[]) -> int {
       Data -> DataAnalyze -> Return;
     };
   )";
+
   using namespace state;
 
   tokenizer::Tokenizer tokenizer(code);
   parser::Parser parser(tokenizer);
-
+  validator::SemanticValidator sem_val{};
   auto const decl_vec = parser.parse_program();
+
+  // TODO: this will return std::expected<void, std::vector<SemanticError>>
+  sem_val.validate(decl_vec);
+
   // prints arguments and return type (for func and state)
   auto fn = [](parser::LambdaExpr const& lambda) -> void {
     for(auto const& [index, param] : lambda.params | std::views::enumerate) {
@@ -55,7 +61,7 @@ auto main([[maybe_unused]] int argc, [[maybe_unused]] char* argv[]) -> int {
   // TODO: pretty-print AST.
   for(auto const& decl : decl_vec) {
     std::visit(
-      [&fn]<typename T>(T const& arg) {
+      [&fn]<typename T>(T const& arg) -> void {
         if constexpr(std::is_same_v<T, parser::FuncDecl>) {
           std::print("func {}(", arg.name);
           fn(arg.lambda);
@@ -71,5 +77,32 @@ auto main([[maybe_unused]] int argc, [[maybe_unused]] char* argv[]) -> int {
       decl
     );
   }
+  sem_val.flush();
+
+  // semantic validator test code
+  std::string_view sem_val_test_code = R"(
+    func FuncTest(name: string, age: numeric) @ any {
+
+     };
+
+    state Test(input: string) @ dataframe {
+      FuncTest(); # it will throw here so 2nd example will not work for now.
+      FunctionTests();
+    };
+
+    pipeline TestPipeline {
+      "test" -> Test -> Return;
+    };
+  )";
+
+  tokenizer::Tokenizer sem_val_tokenizer(sem_val_test_code);
+  parser::Parser sem_val_parser(sem_val_tokenizer);
+  try {
+    sem_val.validate(sem_val_parser.parse_program());
+  } catch(std::exception const& e) {
+    std::println("statE error: {}", e.what());
+    return 1;
+  }
+
   return 0;
 }
