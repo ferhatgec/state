@@ -28,13 +28,16 @@ class Tokenizer {
 
   bool has_peeked_{false};
   Token cached_token_{};
-public:
+
+ public:
   explicit Tokenizer(std::string_view src) noexcept : source_{src} {}
   explicit Tokenizer(std::string&&) = delete;
+  auto operator=(std::string&&) -> Tokenizer& = delete;
+  auto operator=(std::string const&) -> Tokenizer& = delete;
 
   // consumes and returns the next token
   [[nodiscard]] auto next_token() noexcept -> Token {
-    if (has_peeked_) {
+    if(has_peeked_) {
       has_peeked_ = false;
       return cached_token_;
     }
@@ -43,13 +46,14 @@ public:
 
   // looks at the next token without consuming it
   [[nodiscard]] auto peek_token() noexcept -> Token {
-    if (!has_peeked_) {
+    if(!has_peeked_) {
       cached_token_ = scan_token();
       has_peeked_ = true;
     }
     return cached_token_;
   }
-private:
+
+ private:
   // TODO: char32_t for supporting Unicode code points
   //       (regarding all char accessing funcs)
   [[nodiscard]] auto peek() const noexcept -> char {
@@ -71,37 +75,54 @@ private:
     start_col_ = column_;
     start_line_ = line_;
 
-    if (is_at_end())
+    if(is_at_end())
       return make_token(EndOfFile, "<EOF>");
 
-    const auto c = advance();
+    auto const c = advance();
 
-    if (is_alpha(c))
+    if(is_alpha(c))
       return scan_identifier_or_keyword();
-    if (is_digit(c))
+    if(is_digit(c))
       return scan_number();
 
-    switch (c) {
-      case '(': return make_token(LParen);
-      case ')': return make_token(RParen);
-      case '{': return make_token(LBrace);
-      case '}': return make_token(RBrace);
-      case ',': return make_token(Comma);
-      case ';': return make_token(Semicolon);
-      case ':': return make_token(Colon);
-      case '@': return make_token(OpAt);
-      case '|': return make_token(OpUnion);
-      case '%': return make_token(OpModulo);
-      case '+': return make_token(OpPlus);
-      case '/': return make_token(OpDivide);
+    switch(c) {
+      case '(':
+        return make_token(LParen);
+      case ')':
+        return make_token(RParen);
+      case '{':
+        return make_token(LBrace);
+      case '}':
+        return make_token(RBrace);
+      case ',':
+        return make_token(Comma);
+      case ';':
+        return make_token(Semicolon);
+      case ':':
+        return make_token(Colon);
+      case '@':
+        return make_token(OpAt);
+      case '|':
+        return make_token(OpUnion);
+      case '%':
+        return make_token(OpModulo);
+      case '+':
+        return make_token(OpPlus);
+      case '/':
+        return make_token(OpDivide);
 
-      case '*': return match('*') ? make_token(OpPower) : make_token(OpMultiply);
-      case '=': return match('=') ? make_token(OpEqual) : make_token(OpAssign);
-      case '!': return match('=') ? make_token(OpNotEqual) : make_token(Illegal);
+      case '*':
+        return match('*') ? make_token(OpPower) : make_token(OpMultiply);
+      case '=':
+        return match('=') ? make_token(OpEqual) : make_token(OpAssign);
+      case '!':
+        return match('=') ? make_token(OpNotEqual) : make_token(Illegal);
 
       case '<':
-        if (match('=')) return make_token(OpLessEqual);
-        if (match('-')) return make_token(OpArrowLeft);
+        if(match('='))
+          return make_token(OpLessEqual);
+        if(match('-'))
+          return make_token(OpArrowLeft);
         return make_token(OpLess);
 
       case '>':
@@ -110,84 +131,107 @@ private:
       case '-':
         return match('>') ? make_token(OpArrowRight) : make_token(OpMinus);
 
-      case '"': return scan_string();
+      case '"':
+        return scan_string();
 
-      default: return make_token(Illegal);
+      default:
+        return make_token(Illegal);
     }
   }
 
   [[nodiscard]] auto scan_identifier_or_keyword() noexcept -> Token {
-    while (is_alpha_numeric(peek()))
+    while(is_alpha_numeric(peek()))
       advance();
     std::string_view text = source_.substr(start_idx_, current_ - start_idx_);
     return make_token(resolve_keyword(text));
   }
 
   [[nodiscard]] auto scan_number() noexcept -> Token {
-    while (is_digit(peek()))
+    while(is_digit(peek()))
       advance();
 
-    if (peek() == '.' && is_digit(peek_next())) {
+    if(peek() == '.' && is_digit(peek_next())) {
       advance(); // consume '.'
-      while (is_digit(peek()))
+      while(is_digit(peek()))
         advance();
     }
     return make_token(LitNumber);
   }
 
   [[nodiscard]] auto scan_string() noexcept -> Token {
-    while (peek() != '"' && !is_at_end()) {
-      if (peek() == '\\') {
+    while(peek() != '"' && !is_at_end()) {
+      if(peek() == '\\') {
         // skip escape sequences entirely,
         // some functions parse it at runtime when necessary
         advance();
-        if (is_at_end())
+        if(is_at_end())
           break;
       }
       advance();
     }
     // unterminated string
-    if (is_at_end()) return make_token(Illegal);
+    if(is_at_end())
+      return make_token(Illegal);
 
     advance(); // consume closing '"'
     return make_token(LitString);
   }
 
-  [[nodiscard]] static constexpr auto resolve_keyword(std::string_view text) noexcept -> TokenType {
-    switch (text.length()) {
+  [[nodiscard]] static constexpr auto resolve_keyword(
+    std::string_view text
+  ) noexcept -> TokenType {
+    switch(text.length()) {
       case 2:
-        if (text == "or") return KwOr;
-        if (text == "na") return TypeNa;
+        if(text == "or")
+          return KwOr;
+        if(text == "na")
+          return TypeNa;
         break;
       case 3:
-        if (text == "and") return KwAnd;
-        if (text == "not") return KwNot;
-        if (text == "any") return TypeAny;
-        if (text == "let") return KwLet;
+        if(text == "and")
+          return KwAnd;
+        if(text == "not")
+          return KwNot;
+        if(text == "any")
+          return TypeAny;
+        if(text == "let")
+          return KwLet;
         break;
       case 4:
-        if (text == "func") return KwFunc;
-        if (text == "bool") return TypeBool;
-        if (text == "dict") return TypeDict;
-        if (text == "true") return LitTrue;
+        if(text == "func")
+          return KwFunc;
+        if(text == "bool")
+          return TypeBool;
+        if(text == "dict")
+          return TypeDict;
+        if(text == "true")
+          return LitTrue;
         break;
       case 5:
-        if (text == "state") return KwState;
-        if (text == "array") return TypeArray;
-        if (text == "false") return LitFalse;
+        if(text == "state")
+          return KwState;
+        if(text == "array")
+          return TypeArray;
+        if(text == "false")
+          return LitFalse;
         break;
       case 6:
-        if (text == "return") return KwReturn;
-        if (text == "string") return TypeString;
+        if(text == "return")
+          return KwReturn;
+        if(text == "string")
+          return TypeString;
         break;
       case 7:
-        if (text == "numeric") return TypeNumeric;
+        if(text == "numeric")
+          return TypeNumeric;
         break;
       case 8:
-        if (text == "pipeline") return KwPipeline;
+        if(text == "pipeline")
+          return KwPipeline;
         break;
       case 9:
-        if (text == "dataframe") return TypeDataframe;
+        if(text == "dataframe")
+          return TypeDataframe;
         break;
 
       default:
@@ -205,17 +249,20 @@ private:
   static [[nodiscard]] constexpr auto is_digit(char c) noexcept -> bool {
     return c >= '0' && c <= '9';
   }
-  static [[nodiscard]] constexpr auto is_alpha_numeric(char c) noexcept -> bool {
+  static [[nodiscard]] constexpr auto is_alpha_numeric(char c) noexcept
+    -> bool {
     return is_alpha(c) || is_digit(c);
   }
 
   // only single-line comments supported.
-  void skip_whitespace_and_comments() noexcept {
-    while (true) {
-      if (const auto c = peek(); c == ' ' || c == '\r' || c == '\t' || c == '\n') {
+  auto skip_whitespace_and_comments() noexcept -> void {
+    while(true) {
+      if(
+        auto const c = peek(); c == ' ' || c == '\r' || c == '\t' || c == '\n'
+      ) {
         advance();
-      } else if (c == '#') { // single line comment
-        while (peek() != '\n' && !is_at_end())
+      } else if(c == '#') { // single line comment
+        while(peek() != '\n' && !is_at_end())
           advance();
       } else {
         break;
@@ -226,9 +273,9 @@ private:
   auto advance() noexcept -> char {
     if(is_at_end())
       return '\0';
-    const char c = source_[current_];
+    char const c = source_[current_];
     current_++;
-    if (c == '\n') {
+    if(c == '\n') {
       line_++;
       column_ = 1;
     } else {
@@ -238,7 +285,7 @@ private:
   }
 
   [[nodiscard]] auto match(char expected) -> bool {
-    if (is_at_end() || source_[current_] != expected)
+    if(is_at_end() || source_[current_] != expected)
       return false;
     advance();
     return true;
@@ -253,7 +300,9 @@ private:
     };
   }
 
-  [[nodiscard]] auto make_token(TokenType type, std::string_view manual_text) const noexcept {
+  [[nodiscard]] auto make_token(
+    TokenType type, std::string_view manual_text
+  ) const noexcept {
     return Token{
       .type = type,
       .spelling = manual_text,
@@ -265,16 +314,30 @@ private:
 } // namespace state::tokenizer
 
 // std::formatter for Token class.
-template<>
+template <>
 struct std::formatter<state::tokenizer::Token> {
   constexpr auto parse(std::format_parse_context& parse_ctx) {
     return parse_ctx.begin();
   }
-  auto format(const state::tokenizer::Token& token, std::format_context& ctx) const {
+  auto format(
+    state::tokenizer::Token const& token, std::format_context& ctx
+  ) const {
     using state::tokenizer::Token, state::TokenType;
-    if (token.type == TokenType::Identifier || token.type == TokenType::LitString || token.type == TokenType::LitNumber) {
-      return std::format_to(ctx.out(), "[{} '{}' at {}:{}]", token.type, token.spelling, token.line, token.column);
+    if(
+      token.type == TokenType::Identifier ||
+      token.type == TokenType::LitString || token.type == TokenType::LitNumber
+    ) {
+      return std::format_to(
+        ctx.out(),
+        "[{} '{}' at {}:{}]",
+        token.type,
+        token.spelling,
+        token.line,
+        token.column
+      );
     }
-    return std::format_to(ctx.out(), "['{}' at {}:{}]", token.type, token.line, token.column);
+    return std::format_to(
+      ctx.out(), "['{}' at {}:{}]", token.type, token.line, token.column
+    );
   }
 };
