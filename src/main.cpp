@@ -9,6 +9,7 @@ import parser;
 import type_flag;
 import semantic_validator;
 import pretty_printer;
+import unparser;
 
 #ifdef _WIN32
 #  include <windows.h>
@@ -84,6 +85,9 @@ auto main([[maybe_unused]] int argc, [[maybe_unused]] char* argv[]) -> int {
   std::string_view sem_val_test_code = R"(
     func FuncTest(name: string, age: numeric) @ any {
       let data: any = (3.1415) * 2 ** 2;
+      let fn: func = func(age_param: numeric) @ numeric {
+        return age_param + data ** 2;
+      };
       return data;
     };
 
@@ -105,8 +109,9 @@ auto main([[maybe_unused]] int argc, [[maybe_unused]] char* argv[]) -> int {
   } catch(std::exception const& e) {
     std::println("statE error: {}", e.what());
   }
-  pretty_printer::PrettyPrinter pretty_printer;
+  pretty_printer::PrettyPrinter pretty_printer{};
   pretty_printer.print(sem_val_decl_vec);
-
+  unparser::Unparser unparser{};
+  std::println("regenerated AST: \n{}", unparser.generate(sem_val_decl_vec));
   return 0;
 }

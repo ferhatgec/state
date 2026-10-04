@@ -1,0 +1,235 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Ferhat Geçdoğan.
+// This file is part of statE.
+//
+export module unparser;
+
+import std;
+import tokenizer;
+import parser;
+import type_flag;
+
+using namespace state::tokenizer;
+using namespace state::parser;
+
+namespace state::unparser {
+template<typename T>
+concept BackInsertable = requires(T&& t, typename std::remove_cvref_t<T>::value_type&& val_type) {
+  std::forward<T>(t).push_back(std::forward<typename std::remove_cvref_t<T>::value_type>(val_type));
+};
+} // namespace state::unparser
+
+export namespace state::unparser {
+class Unparser {
+  static constexpr auto AVERAGE_BYTES_PER_DECL{150UZ};
+  static constexpr auto EXPECTED_PAGE_SIZE{4096UZ};
+  static constexpr auto DEFAULT_INDENTATION_WIDTH{2};
+
+  std::string output_;
+  int indent_level_{0};
+  int indentation_width_{DEFAULT_INDENTATION_WIDTH};
+
+  template <BackInsertable Iter, typename... Args>
+  auto write_to(Iter& it, std::format_string<Args...> fmt_str, Args&&... args) -> void {
+    std::format_to(
+      std::back_inserter(it), fmt_str, std::forward<Args>(args)...
+    );
+  }
+
+  template <typename... Args>
+  auto write(std::format_string<Args...> fmt_str, Args&&... args) -> void {
+    write_to(output_, fmt_str, std::forward<Args>(args)...);
+  }
+
+  auto print_indent(std::string& target_out) -> void {
+    if(indent_level_ > 0) {
+      write_to(target_out, "{:>{}}", "", indentation_width_ * indent_level_);
+    }
+  }
+ public:
+  [[nodiscard]] auto generate(std::vector<Decl> const& declarations, int indentation_width = DEFAULT_INDENTATION_WIDTH)
+    -> std::string {
+    output_.clear();
+    // 1 page size or 150 bytes expected for each declaration on average.
+    output_.reserve(
+      std::max(EXPECTED_PAGE_SIZE, declarations.size() * AVERAGE_BYTES_PER_DECL)
+    );
+    if(indentation_width < 0) {
+      std::println(
+        "Cannot have {} as indentation width. Falling back to default: {}",
+        indentation_width,
+        DEFAULT_INDENTATION_WIDTH
+      );
+      indentation_width_ = DEFAULT_INDENTATION_WIDTH;
+    } else {
+      indentation_width_ = indentation_width;
+    }
+
+    for(auto const& decl : declarations) {
+      generate_decl(decl);
+      write("\n\n");
+    }
+    return output_;
+  }
+
+ private:
+  auto generate_decl(Decl const& decl) -> void {
+    std::visit([this](auto&& d) -> void { (*this)(d); }, decl);
+  }
+
+  void generate_stmt(std::string& target_out, Stmt const& stmt) {
+    std::visit([this, &target_out](auto&& s) -> void { (*this)(target_out, s); }, stmt);
+  }
+  // expressions evaluate to strings instead of mutating the buffer directly
+  [[nodiscard]] auto generate_expr(Expr const& expr) -> std::string {
+    return std::visit(
+      [this](auto&& e) -> std::string { return (*this)(e); }, expr
+    );
+  }
+
+  auto operator()(FuncDecl const& decl) -> void {
+    write("func {}(", decl.name);
+    generate_lambda_signature_and_body(decl.lambda);
+  }
+
+  void operator()(StateDecl const& decl) {
+    write("state {}(", decl.name);
+    generate_lambda_signature_and_body(decl.lambda);
+  }
+
+  void generate_lambda_signature_and_body(LambdaExpr const& lambda) {
+    for(auto i = 0UZ; i < lambda.params.size(); i++) {
+      write(
+        "{}: {}",
+        lambda.params[i].name,
+        mask_to_string(lambda.params[i].type_mask)
+      );
+
+      if(i < lambda.params.size() - 1)
+        write(", ");
+    }
+    write(") @ {} {{\n", mask_to_string(lambda.return_type_mask));
+
+    indent_level_++;
+    for(auto const& stmt : lambda.body) {
+      print_indent(output_);
+      generate_stmt(output_, *stmt);
+    }
+    indent_level_--;
+
+    print_indent(output_);
+    write("}};");
+  }
+
+  void operator()(PipelineDecl const& decl) {
+    write("pipeline {} {{\n", decl.name);
+    indent_level_++;
+
+    for(auto const& trans : decl.transitions) {
+      print_indent(output_);
+      write("{} <- ", trans.target_var);
+
+      for(size_t i = 0; i < trans.initial_args.size(); ++i) {
+        output_.append(generate_expr(trans.initial_args[i]));
+        if(i < trans.initial_args.size() - 1)
+          write(", ");
+      }
+
+      for(auto const& func : trans.function_chain) {
+        write(" -> {}", func);
+      }
+      write(";\n");
+    }
+
+    indent_level_--;
+    print_indent(output_);
+    write("}};");
+  }
+
+  void operator()(std::string& target_out, LetStmt const& stmt) {
+   write_to(
+     target_out,
+      "let {}: {} = {};\n",
+      stmt.name,
+      mask_to_string(stmt.type_mask),
+      generate_expr(stmt.value)
+    );
+  }
+
+  void operator()(std::string& target_out, ReturnStmt const& stmt) {
+    write_to(target_out, "return {};\n", generate_expr(stmt.value));
+  }
+
+  auto operator()(std::string& target_out, ExprStmt const& stmt) -> void {
+    write_to(target_out, "{};\n", generate_expr(stmt.expr));
+  }
+
+  [[nodiscard]] auto operator()(std::monostate const&) -> std::string { return ""; }
+
+  [[nodiscard]] auto operator()(LiteralExpr const& expr) -> std::string {
+    if(std::holds_alternative<double>(expr.value)) {
+      return std::format("{:g}", std::get<double>(expr.value));
+    }
+    if(std::holds_alternative<std::string>(expr.value)) {
+      return std::format("\"{}\"", std::get<std::string>(expr.value));
+    }
+    return std::get<bool>(expr.value) ? "true" : "false";
+  }
+
+  [[nodiscard]] auto operator()(VariableExpr const& expr) -> std::string {
+    return std::string(expr.name);
+  }
+
+  [[nodiscard]] auto operator()(std::unique_ptr<BinaryExpr> const& expr) -> std::string {
+    // add parentheses around math so we don't lose the AST grouping
+    return std::format(
+      "({} {} {})",
+      generate_expr(expr->left),
+      expr->op.spelling,
+      generate_expr(expr->right)
+    );
+  }
+
+  [[nodiscard]] auto operator()(std::unique_ptr<UnaryExpr> const& expr) -> std::string {
+    return std::format("{}{}", expr->op.spelling, generate_expr(expr->right));
+  }
+
+  [[nodiscard]] auto operator()(std::unique_ptr<CallExpr> const& expr) -> std::string {
+    std::string res = std::string(expr->function_name) + "(";
+    for(size_t i = 0; i < expr->arguments.size(); ++i) {
+      auto const& arg = expr->arguments[i];
+      if(!arg.name.empty() && arg.name != "input") {
+        // hide default 'input' for cleaner code
+        write_to(res,"{} = ", arg.name);
+      }
+      write_to(res, "{}", generate_expr(arg.value));
+      if(i < expr->arguments.size() - 1)
+        write_to(res,", ");
+    }
+    write_to(res, ")");
+    return res;
+  }
+
+  auto operator()(std::unique_ptr<LambdaExpr> const& expr) -> std::string {
+    std::string res = "func(";
+    for(size_t i = 0; i < expr->params.size(); ++i) {
+      write_to(res, "{}: {}",
+        expr->params[i].name,
+        mask_to_string(expr->params[i].type_mask)
+      );
+      if(i < expr->params.size() - 1)
+        write_to(res , ", ");
+    }
+    write_to(res, ") @ {} {{\n", mask_to_string(expr->return_type_mask));
+    indent_level_++;
+    for(auto const& stmt : expr->body) {
+      print_indent(res);
+      generate_stmt(res, *stmt);
+    }
+    indent_level_--;
+    print_indent(res);
+    write_to(res, "}}");
+    return res; // inline lambda body visualization
+  }
+};
+} // namespace state::unparser

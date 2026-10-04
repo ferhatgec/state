@@ -34,4 +34,5 @@ target_sources(
   src/token_type.cppm
   src/tokenizer.cppm
   src/type_flag.cppm
+  src/unparser.cppm
 )
