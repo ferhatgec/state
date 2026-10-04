@@ -13,10 +13,13 @@ using namespace state::tokenizer;
 using namespace state::parser;
 
 namespace state::unparser {
-template<typename T>
-concept BackInsertable = requires(T&& t, typename std::remove_cvref_t<T>::value_type&& val_type) {
-  std::forward<T>(t).push_back(std::forward<typename std::remove_cvref_t<T>::value_type>(val_type));
-};
+template <typename T>
+concept BackInsertable =
+  requires(T&& t, typename std::remove_cvref_t<T>::value_type&& val_type) {
+    std::forward<T>(t).push_back(
+      std::forward<typename std::remove_cvref_t<T>::value_type>(val_type)
+    );
+  };
 } // namespace state::unparser
 
 export namespace state::unparser {
@@ -30,7 +33,8 @@ class Unparser {
   int indentation_width_{DEFAULT_INDENTATION_WIDTH};
 
   template <BackInsertable Iter, typename... Args>
-  auto write_to(Iter& it, std::format_string<Args...> fmt_str, Args&&... args) -> void {
+  auto write_to(Iter& it, std::format_string<Args...> fmt_str, Args&&... args)
+    -> void {
     std::format_to(
       std::back_inserter(it), fmt_str, std::forward<Args>(args)...
     );
@@ -46,9 +50,12 @@ class Unparser {
       write_to(target_out, "{:>{}}", "", indentation_width_ * indent_level_);
     }
   }
+
  public:
-  [[nodiscard]] auto generate(std::vector<Decl> const& declarations, int indentation_width = DEFAULT_INDENTATION_WIDTH)
-    -> std::string {
+  [[nodiscard]] auto generate(
+    std::vector<Decl> const& declarations,
+    int indentation_width = DEFAULT_INDENTATION_WIDTH
+  ) -> std::string {
     output_.clear();
     // 1 page size or 150 bytes expected for each declaration on average.
     output_.reserve(
@@ -77,8 +84,10 @@ class Unparser {
     std::visit([this](auto&& d) -> void { (*this)(d); }, decl);
   }
 
-  void generate_stmt(std::string& target_out, Stmt const& stmt) {
-    std::visit([this, &target_out](auto&& s) -> void { (*this)(target_out, s); }, stmt);
+  auto generate_stmt(std::string& target_out, Stmt const& stmt) -> void {
+    std::visit(
+      [this, &target_out](auto&& s) -> void { (*this)(target_out, s); }, stmt
+    );
   }
   // expressions evaluate to strings instead of mutating the buffer directly
   [[nodiscard]] auto generate_expr(Expr const& expr) -> std::string {
@@ -92,12 +101,12 @@ class Unparser {
     generate_lambda_signature_and_body(decl.lambda);
   }
 
-  void operator()(StateDecl const& decl) {
+  auto operator()(StateDecl const& decl) -> void {
     write("state {}(", decl.name);
     generate_lambda_signature_and_body(decl.lambda);
   }
 
-  void generate_lambda_signature_and_body(LambdaExpr const& lambda) {
+  auto generate_lambda_signature_and_body(LambdaExpr const& lambda) -> void {
     for(auto i = 0UZ; i < lambda.params.size(); i++) {
       write(
         "{}: {}",
@@ -121,7 +130,7 @@ class Unparser {
     write("}};");
   }
 
-  void operator()(PipelineDecl const& decl) {
+  auto operator()(PipelineDecl const& decl) -> void {
     write("pipeline {} {{\n", decl.name);
     indent_level_++;
 
@@ -146,9 +155,9 @@ class Unparser {
     write("}};");
   }
 
-  void operator()(std::string& target_out, LetStmt const& stmt) {
-   write_to(
-     target_out,
+  auto operator()(std::string& target_out, LetStmt const& stmt) -> void {
+    write_to(
+      target_out,
       "let {}: {} = {};\n",
       stmt.name,
       mask_to_string(stmt.type_mask),
@@ -156,7 +165,7 @@ class Unparser {
     );
   }
 
-  void operator()(std::string& target_out, ReturnStmt const& stmt) {
+  auto operator()(std::string& target_out, ReturnStmt const& stmt) -> void {
     write_to(target_out, "return {};\n", generate_expr(stmt.value));
   }
 
@@ -164,7 +173,9 @@ class Unparser {
     write_to(target_out, "{};\n", generate_expr(stmt.expr));
   }
 
-  [[nodiscard]] auto operator()(std::monostate const&) -> std::string { return ""; }
+  [[nodiscard]] auto operator()(std::monostate const&) -> std::string {
+    return "";
+  }
 
   [[nodiscard]] auto operator()(LiteralExpr const& expr) -> std::string {
     if(std::holds_alternative<double>(expr.value)) {
@@ -180,7 +191,8 @@ class Unparser {
     return std::string(expr.name);
   }
 
-  [[nodiscard]] auto operator()(std::unique_ptr<BinaryExpr> const& expr) -> std::string {
+  [[nodiscard]] auto operator()(std::unique_ptr<BinaryExpr> const& expr)
+    -> std::string {
     // add parentheses around math so we don't lose the AST grouping
     return std::format(
       "({} {} {})",
@@ -190,21 +202,23 @@ class Unparser {
     );
   }
 
-  [[nodiscard]] auto operator()(std::unique_ptr<UnaryExpr> const& expr) -> std::string {
+  [[nodiscard]] auto operator()(std::unique_ptr<UnaryExpr> const& expr)
+    -> std::string {
     return std::format("{}{}", expr->op.spelling, generate_expr(expr->right));
   }
 
-  [[nodiscard]] auto operator()(std::unique_ptr<CallExpr> const& expr) -> std::string {
+  [[nodiscard]] auto operator()(std::unique_ptr<CallExpr> const& expr)
+    -> std::string {
     std::string res = std::string(expr->function_name) + "(";
     for(size_t i = 0; i < expr->arguments.size(); ++i) {
       auto const& arg = expr->arguments[i];
       if(!arg.name.empty() && arg.name != "input") {
         // hide default 'input' for cleaner code
-        write_to(res,"{} = ", arg.name);
+        write_to(res, "{} = ", arg.name);
       }
       write_to(res, "{}", generate_expr(arg.value));
       if(i < expr->arguments.size() - 1)
-        write_to(res,", ");
+        write_to(res, ", ");
     }
     write_to(res, ")");
     return res;
@@ -213,12 +227,14 @@ class Unparser {
   auto operator()(std::unique_ptr<LambdaExpr> const& expr) -> std::string {
     std::string res = "func(";
     for(size_t i = 0; i < expr->params.size(); ++i) {
-      write_to(res, "{}: {}",
+      write_to(
+        res,
+        "{}: {}",
         expr->params[i].name,
         mask_to_string(expr->params[i].type_mask)
       );
       if(i < expr->params.size() - 1)
-        write_to(res , ", ");
+        write_to(res, ", ");
     }
     write_to(res, ") @ {} {{\n", mask_to_string(expr->return_type_mask));
     indent_level_++;

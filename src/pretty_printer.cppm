@@ -25,8 +25,10 @@ class PrettyPrinter {
   explicit PrettyPrinter(
     std::FILE* stream = stdout, DeleterType&& deleter_fn = DeleterType{}
   ) noexcept
-      : stream_{stream ? stream : stdout,
-                std::forward<DeleterType>(deleter_fn)} {
+      : stream_{
+          stream ? stream : stdout,
+          std::forward<DeleterType>(deleter_fn),
+        } {
     if(!stream) {
       std::println(stderr, "FILE* stream is nullptr! Falling back to stdout.");
     }
