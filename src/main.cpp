@@ -8,6 +8,7 @@ import token_type;
 import parser;
 import type_flag;
 import semantic_validator;
+import pretty_printer;
 
 #ifdef _WIN32
 #  include <windows.h>
@@ -82,8 +83,9 @@ auto main([[maybe_unused]] int argc, [[maybe_unused]] char* argv[]) -> int {
   // semantic validator test code
   std::string_view sem_val_test_code = R"(
     func FuncTest(name: string, age: numeric) @ any {
-
-     };
+      let data: any = (3.1415) * 2 ** 2;
+      return data;
+    };
 
     state Test(input: string) @ dataframe {
       FuncTest(); # it will throw here so 2nd example will not work for now.
@@ -91,18 +93,20 @@ auto main([[maybe_unused]] int argc, [[maybe_unused]] char* argv[]) -> int {
     };
 
     pipeline TestPipeline {
-      "test" -> Test -> Return;
+      Data <- "test" -> Test -> Return;
     };
   )";
 
   tokenizer::Tokenizer sem_val_tokenizer(sem_val_test_code);
   parser::Parser sem_val_parser(sem_val_tokenizer);
+  auto const sem_val_decl_vec = sem_val_parser.parse_program();
   try {
-    sem_val.validate(sem_val_parser.parse_program());
+    sem_val.validate(sem_val_decl_vec);
   } catch(std::exception const& e) {
     std::println("statE error: {}", e.what());
-    return 1;
   }
+  pretty_printer::PrettyPrinter pretty_printer;
+  pretty_printer.print(sem_val_decl_vec);
 
   return 0;
 }
