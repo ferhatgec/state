@@ -224,7 +224,8 @@ class Unparser {
     return res;
   }
 
-  auto operator()(std::unique_ptr<LambdaExpr> const& expr) -> std::string {
+  [[nodiscard]] auto operator()(std::unique_ptr<LambdaExpr> const& expr)
+    -> std::string {
     std::string res = "func(";
     for(size_t i = 0; i < expr->params.size(); ++i) {
       write_to(

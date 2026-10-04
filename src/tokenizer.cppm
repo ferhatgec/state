@@ -243,13 +243,13 @@ class Tokenizer {
   // TODO: no Unicode support for now. XID_Start/XID_Continue
   //       or UnicodeCharRanges.h/UnicodeCharSets.h from LLVM
   //       with some modifications
-  static [[nodiscard]] constexpr auto is_alpha(char c) noexcept -> bool {
+  [[nodiscard]] static constexpr auto is_alpha(char c) noexcept -> bool {
     return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_';
   }
-  static [[nodiscard]] constexpr auto is_digit(char c) noexcept -> bool {
+  [[nodiscard]] static constexpr auto is_digit(char c) noexcept -> bool {
     return c >= '0' && c <= '9';
   }
-  static [[nodiscard]] constexpr auto is_alpha_numeric(char c) noexcept
+  [[nodiscard]] static constexpr auto is_alpha_numeric(char c) noexcept
     -> bool {
     return is_alpha(c) || is_digit(c);
   }
