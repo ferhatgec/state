@@ -2,11 +2,11 @@
 // Copyright (c) 2026 Ferhat Geçdoğan.
 // This file is part of statE.
 //
-export module data_structs;
+export module state:data_structs;
 
 import std;
-import types;
-import runtime_value;
+import :types;
+import :runtime_value;
 
 using namespace state::runtime_value;
 
@@ -252,6 +252,11 @@ class Array {
   }
 
   auto push(RuntimeValue val) -> void { elements_.push_back(std::move(val)); }
+
+  [[nodiscard]] auto get_vec() const noexcept
+    -> std::vector<RuntimeValue> const& {
+    return elements_;
+  }
 
   [[nodiscard]] auto get(size_t index) const -> RuntimeValue {
     return index < elements_.size() ? elements_[index] : NaType{};

@@ -10,9 +10,8 @@ import type_flag;
 import semantic_validator;
 import pretty_printer;
 import unparser;
-import data_structs;
-import types;
-import runtime_value;
+import state;
+import interpreter;
 
 #ifdef _WIN32
 #  include <windows.h>
@@ -83,9 +82,9 @@ auto main([[maybe_unused]] int argc, [[maybe_unused]] char* argv[]) -> int {
     );
   }
   sem_val.flush();
-
-  // semantic validator test code
-  std::string_view sem_val_test_code = R"(
+  {
+    // semantic validator test code
+    std::string_view sem_val_test_code = R"(
     func FuncTest(name: string, age: numeric) @ any {
       let data: any = (3.1415) * 2 ** 2;
       let fn: func = func(age_param: numeric) @ numeric {
@@ -104,18 +103,20 @@ auto main([[maybe_unused]] int argc, [[maybe_unused]] char* argv[]) -> int {
     };
   )";
 
-  tokenizer::Tokenizer sem_val_tokenizer(sem_val_test_code);
-  parser::Parser sem_val_parser(sem_val_tokenizer);
-  auto const sem_val_decl_vec = sem_val_parser.parse_program();
-  try {
-    sem_val.validate(sem_val_decl_vec);
-  } catch(std::exception const& e) {
-    std::println("statE error: {}", e.what());
+    tokenizer::Tokenizer sem_val_tokenizer(sem_val_test_code);
+    parser::Parser sem_val_parser(sem_val_tokenizer);
+    auto const sem_val_decl_vec = sem_val_parser.parse_program();
+    try {
+      sem_val.validate(sem_val_decl_vec);
+    } catch(std::exception const& e) {
+      std::println("statE error: {}", e.what());
+    }
+    pretty_printer::PrettyPrinter pretty_printer{};
+    pretty_printer.print(sem_val_decl_vec);
+    unparser::Unparser unparser{};
+    std::println("regenerated AST: \n{}", unparser.generate(sem_val_decl_vec));
   }
-  pretty_printer::PrettyPrinter pretty_printer{};
-  pretty_printer.print(sem_val_decl_vec);
-  unparser::Unparser unparser{};
-  std::println("regenerated AST: \n{}", unparser.generate(sem_val_decl_vec));
+  sem_val.flush();
 
   data_structs::DataFrame df;
   df.add_column(
@@ -127,6 +128,42 @@ auto main([[maybe_unused]] int argc, [[maybe_unused]] char* argv[]) -> int {
   data_structs::Dict dict;
   dict["name"] = "John Doe";
   dict.print();
+
+  std::string_view interpreter_test_code = R"(
+    func FuncTest(name: string, age: numeric) @ any {
+      let data: any = (3.1415) * 2 ** 2;
+      let fn: func = func(age_param: numeric) @ numeric {
+        return age_param + data ** 2;
+      };
+      return data;
+    };
+
+    state Test(input: string) @ numeric|string {
+      let x: any = FuncTest(name = input, age = 10);
+      print("%", formats=array(x));
+      return x;
+    };
+
+    pipeline TestPipeline {
+      Data <- "Hello" -> Test -> Return;
+    };
+  )";
+
+  tokenizer::Tokenizer interpreter_test_code_tokenizer(interpreter_test_code);
+  parser::Parser interpreter_test_code_parser(interpreter_test_code_tokenizer);
+  auto const interpreter_test_code_decl_vec =
+    interpreter_test_code_parser.parse_program();
+  try {
+    sem_val.validate(interpreter_test_code_decl_vec);
+  } catch(std::exception const& e) {
+    std::println("statE error: {}", e.what());
+  }
+  interpreter::Interpreter interpreter{};
+  try {
+    interpreter.execute(interpreter_test_code_decl_vec);
+  } catch(std::runtime_error& err) {
+    std::println("{}", err.what());
+  }
 
   return 0;
 }

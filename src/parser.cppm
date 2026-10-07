@@ -11,7 +11,7 @@ import std;
 import tokenizer;
 import type_flag;
 import token_type;
-import types;
+import state;
 
 using namespace state::tokenizer;
 

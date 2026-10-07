@@ -28,12 +28,15 @@ target_sources(
 )
 target_sources(
   state PUBLIC FILE_SET CXX_MODULES FILES
+  src/builtin_functions.cppm
   src/builtins.cppm
   src/data_structs.cppm
+  src/interpreter.cppm
   src/parser.cppm
   src/pretty_printer.cppm
   src/runtime_value.cppm
   src/semantic_validator.cppm
+  src/state.cppm
   src/token_type.cppm
   src/tokenizer.cppm
   src/type_flag.cppm

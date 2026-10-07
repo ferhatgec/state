@@ -2,17 +2,12 @@
 // Copyright (c) 2026 Ferhat Geçdoğan.
 // This file is part of statE.
 //
-export module runtime_value;
+export module state:runtime_value;
+import :types;
 
 import std;
-import types;
 
 export namespace state::runtime_value {
-class DataFrame;
-class Dict;
-class Array;
-struct Callable;
-
 // transparent lookup
 struct StringHash {
   using is_transparent = void;
@@ -45,6 +40,6 @@ using ArgsMap = std::unordered_map<
 struct Callable {
   virtual ~Callable() = default;
   [[nodiscard]] virtual auto call(ArgsMap const& args) -> RuntimeValue = 0;
-  [[nodiscard]] virtual auto name() const -> std::string const& = 0;
+  [[nodiscard]] virtual auto name() const -> std::string_view = 0;
 };
 } // namespace state::runtime_value

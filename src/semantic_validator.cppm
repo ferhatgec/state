@@ -7,6 +7,7 @@ export module semantic_validator;
 import std;
 import parser;
 import type_flag;
+import builtin_functions;
 
 using namespace state::parser;
 
@@ -190,6 +191,17 @@ class SemanticValidator {
         )
       );
     }
+
+    if(
+      std::ranges::contains(
+        builtin_functions::builtin_func_kws, expr->function_name
+      )
+    ) {
+      for(auto const& [name, value] : expr->arguments)
+        validate_expr(value);
+      return;
+    }
+
     auto it = declared_funcs_.find(expr->function_name);
 
     if(it == declared_funcs_.end()) {
