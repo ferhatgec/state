@@ -28,6 +28,7 @@ target_sources(
 )
 target_sources(
   state PUBLIC FILE_SET CXX_MODULES FILES
+  src/data_structs.cppm
   src/parser.cppm
   src/pretty_printer.cppm
   src/runtime_value.cppm
@@ -35,5 +36,6 @@ target_sources(
   src/token_type.cppm
   src/tokenizer.cppm
   src/type_flag.cppm
+  src/types.cppm
   src/unparser.cppm
 )

@@ -10,6 +10,9 @@ import type_flag;
 import semantic_validator;
 import pretty_printer;
 import unparser;
+import data_structs;
+import types;
+import runtime_value;
 
 #ifdef _WIN32
 #  include <windows.h>
@@ -113,5 +116,19 @@ auto main([[maybe_unused]] int argc, [[maybe_unused]] char* argv[]) -> int {
   pretty_printer.print(sem_val_decl_vec);
   unparser::Unparser unparser{};
   std::println("regenerated AST: \n{}", unparser.generate(sem_val_decl_vec));
+
+  data_structs::DataFrame df;
+  df.add_column(
+    "age",
+    std::vector<runtime_value::RuntimeValue>{
+      10.0,
+      20.0, 15.0, 14.0, 29.0, 31.0, state::NaType{}
+    }
+  );
+  df.print();
+  data_structs::Dict dict;
+  dict["name"] = "John Doe";
+  dict.print();
+
   return 0;
 }

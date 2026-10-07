@@ -5,16 +5,7 @@
 export module runtime_value;
 
 import std;
-
-namespace state::runtime_value {
-// transparent lookup
-struct StringHash {
-  using is_transparent = void;
-  auto operator()(std::string_view sv) const noexcept -> std::size_t {
-    return std::hash<std::string_view>{}(sv);
-  }
-};
-} // namespace state::runtime_value
+import types;
 
 export namespace state::runtime_value {
 class DataFrame;
@@ -22,16 +13,24 @@ class Dict;
 class Array;
 struct Callable;
 
+// transparent lookup
+struct StringHash {
+  using is_transparent = void;
+  auto operator()(std::string_view sv) const noexcept -> std::size_t {
+    return std::hash<std::string_view>{}(sv);
+  }
+};
+
 // clang-format off
 using RuntimeValue = std::variant<
-  std::monostate,
-  double,
-  std::string,
-  bool,
-  std::shared_ptr<DataFrame>,
-  std::shared_ptr<Dict>,
-  std::shared_ptr<Array>,
-  std::shared_ptr<Callable>
+  NaType,
+  NumericType,
+  StringType,
+  BooleanType,
+  DataFrameType,
+  DictType,
+  ArrayType,
+  LambdaType
 >;
 
 using ArgsMap = std::unordered_map<

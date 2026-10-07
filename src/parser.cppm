@@ -11,6 +11,7 @@ import std;
 import tokenizer;
 import type_flag;
 import token_type;
+import types;
 
 using namespace state::tokenizer;
 
@@ -321,7 +322,7 @@ class Parser {
     if(current_.type == TokenType::Semicolon) {
       advance(); // consume ';'
       // returns nan instance. equivalent of return nan();
-      return ReturnStmt{std::monostate{}};
+      return ReturnStmt{NaType{}};
     }
     auto value = parse_expression();
     consume(TokenType::Semicolon, "expected ';' after return value.");
@@ -452,7 +453,7 @@ class Parser {
 
       default: {
         error(token, "expected expression.");
-        return std::monostate{};
+        return NaType{};
       }
     }
   }
