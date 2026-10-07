@@ -121,19 +121,28 @@ class Interpreter {
     std::vector<std::unique_ptr<Stmt>> const& body,
     std::shared_ptr<Environment> env
   ) -> RuntimeValue {
-    std::shared_ptr<Environment> const previous = globals_;
-    globals_ = std::move(env);
+    // ensures cleaning using RAII.
+    struct EnvGuard {
+      Interpreter* interp{nullptr};
+      std::shared_ptr<Environment> prev;
+      EnvGuard(Interpreter* i, std::shared_ptr<Environment> e)
+          : interp{i}, prev{i->globals_} {
+        interp->globals_ = std::move(e);
+      }
+      ~EnvGuard() { interp->globals_ = std::move(prev); }
+    };
 
-    RuntimeValue result{};
-    // TODO: implement return without using exceptions.
+    EnvGuard guard(this, std::move(env));
+
+    // TODO: implement return mechanism without exceptions.
     try {
       for(auto const& stmt : body)
         execute_stmt(*stmt);
     } catch(RuntimeValue const& return_value) {
-      result = return_value;
+      return return_value;
     }
-    globals_ = previous;
-    return result;
+
+    return RuntimeValue{};
   }
 
   auto check_type(
