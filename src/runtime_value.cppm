@@ -45,6 +45,6 @@ using ArgsMap = std::unordered_map<
 struct Callable {
   virtual ~Callable() = default;
   [[nodiscard]] virtual auto call(ArgsMap const& args) -> RuntimeValue = 0;
-  [[nodiscard]] virtual auto name() const -> std::string = 0;
+  [[nodiscard]] virtual auto name() const -> std::string const& = 0;
 };
 } // namespace state::runtime_value

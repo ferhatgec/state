@@ -28,6 +28,7 @@ target_sources(
 )
 target_sources(
   state PUBLIC FILE_SET CXX_MODULES FILES
+  src/builtins.cppm
   src/data_structs.cppm
   src/parser.cppm
   src/pretty_printer.cppm

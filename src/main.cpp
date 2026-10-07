@@ -121,9 +121,7 @@ auto main([[maybe_unused]] int argc, [[maybe_unused]] char* argv[]) -> int {
   df.add_column(
     "age",
     std::vector<runtime_value::RuntimeValue>{
-      10.0,
-      20.0, 15.0, 14.0, 29.0, 31.0, state::NaType{}
-    }
+      10.0, 20.0, 15.0, 14.0, 29.0, 31.0, state::NaType{}}
   );
   df.print();
   data_structs::Dict dict;

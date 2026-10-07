@@ -15,16 +15,23 @@ auto mean(DataFrame const* df, std::string const& col_name) -> NumericType;
 } // namespace state::data_structs::detail
 
 export namespace state::data_structs {
-// Helper to print RuntimeValues cleanly in the terminal
 [[nodiscard]] auto to_string(RuntimeValue const& val) -> std::string {
-  return std::visit([]<typename T0>(T0&& arg) -> std::string {
-   using T = std::decay_t<T0>;
-   if constexpr (std::is_same_v<T, NaType>) return "na";
-   else if constexpr (std::is_same_v<T, NumericType>) return std::format("{:g}", arg);
-   else if constexpr (std::is_same_v<T, StringType>) return arg;
-   else if constexpr (std::is_same_v<T, BooleanType>) return arg ? "true" : "false";
-   else return "[Object]";
- }, val);
+  return std::visit(
+    []<typename T0>(T0&& arg) -> std::string {
+      using T = std::decay_t<T0>;
+      if constexpr(std::is_same_v<T, NaType>)
+        return "na";
+      else if constexpr(std::is_same_v<T, NumericType>)
+        return std::format("{:g}", arg);
+      else if constexpr(std::is_same_v<T, StringType>)
+        return arg;
+      else if constexpr(std::is_same_v<T, BooleanType>)
+        return arg ? "true" : "false";
+      else
+        return "[Object]";
+    },
+    val
+  );
 }
 
 class DataFrame {
@@ -55,7 +62,8 @@ class DataFrame {
     return std::make_shared<DataFrame>(*this);
   }
 
-  auto add_column(std::string const& name, std::vector<RuntimeValue> col) -> void {
+  auto add_column(std::string const& name, std::vector<RuntimeValue> col)
+    -> void {
     if(!data_->columns.contains(name))
       data_->column_names.push_back(name);
     if(data_->row_count == 0)
@@ -66,17 +74,15 @@ class DataFrame {
   }
 
   // creates a new lazy filter and a DataFrame which points to same memory.
-  [[nodiscard]] auto lazy_filter(
-    std::shared_ptr<Callable> lambda
-  ) const -> std::shared_ptr<DataFrame> {
+  [[nodiscard]] auto lazy_filter(std::shared_ptr<Callable> lambda) const
+    -> std::shared_ptr<DataFrame> {
     auto new_filters = lazy_filters_;
     new_filters.push_back(std::move(lambda));
     return std::make_shared<DataFrame>(data_, new_filters);
   }
 
-  [[nodiscard]] auto select_columns(
-    std::vector<std::string> const& cols
-  ) const -> std::shared_ptr<DataFrame> {
+  [[nodiscard]] auto select_columns(std::vector<std::string> const& cols) const
+    -> std::shared_ptr<DataFrame> {
     auto new_data = std::make_shared<Storage>();
     new_data->row_count = data_->row_count;
     for(auto const& c : cols) {
@@ -93,7 +99,13 @@ class DataFrame {
       throw std::runtime_error(std::format("column '{}' not found", col_name));
 
     if(!has_collected())
-      throw std::runtime_error(std::format("cannot call mean({}) on dataframe because it has not collected the filters applied on.", col_name));
+      throw std::runtime_error(
+        std::format(
+          "cannot call mean({}) on dataframe because it has not collected the "
+          "filters applied on.",
+          col_name
+        )
+      );
 
     NumericType sum{0.0};
     auto valid_count{0UZ};
@@ -127,8 +139,8 @@ class DataFrame {
 
         if(!b) {
           throw std::runtime_error(
-            std::format("filter lambda '{}' must return a bool!",
-              filter_fn->name()
+            std::format(
+              "filter lambda '{}' must return a bool!", filter_fn->name()
             )
           );
         }
@@ -149,8 +161,11 @@ class DataFrame {
     );
   }
 
-  [[nodiscard]] auto get_column(std::string_view col_name) const -> std::vector<RuntimeValue> const& {
-    if(auto const it = data_->columns.find(col_name); it != data_->columns.end()) {
+  [[nodiscard]] auto get_column(std::string_view col_name) const
+    -> std::vector<RuntimeValue> const& {
+    if(
+      auto const it = data_->columns.find(col_name); it != data_->columns.end()
+    ) {
       return it->second;
     }
     // FIXME: just added for a workaround, will be fixed later.
@@ -220,7 +235,8 @@ class Dict {
     return data_[col_name];
   }
 
-  [[nodiscard]] auto operator[](std::string const& col_name) const -> RuntimeValue const& {
+  [[nodiscard]] auto operator[](std::string const& col_name) const
+    -> RuntimeValue const& {
     if(auto const it = data_.find(col_name); it != data_.end())
       return it->second;
     throw std::runtime_error(std::format("dict has no column {}!", col_name));
@@ -229,14 +245,13 @@ class Dict {
 
 class Array {
   std::vector<RuntimeValue> elements_;
+
  public:
   [[nodiscard]] auto clone() const -> std::shared_ptr<Array> {
     return std::make_shared<Array>(*this);
   }
 
-  auto push(RuntimeValue val) -> void {
-    elements_.push_back(std::move(val));
-  }
+  auto push(RuntimeValue val) -> void { elements_.push_back(std::move(val)); }
 
   [[nodiscard]] auto get(size_t index) const -> RuntimeValue {
     return index < elements_.size() ? elements_[index] : NaType{};
