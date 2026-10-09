@@ -7,10 +7,12 @@ export module builtin_functions;
 import std;
 
 export namespace state::builtin_functions {
-enum class BuiltinFunctions : std::uint16_t { Print, Array };
+enum class BuiltinFunctions : std::uint16_t {
+  Print, Array, Dict, Na, Numeric, String, Bool
+};
 
 constexpr auto builtin_func_kws =
-  std::to_array<std::string_view>({"print", "array"});
+  std::to_array<std::string_view>({"print", "array", "dict", "na", "numeric", "string", "bool"});
 
 [[nodiscard]] auto builtin_kws(BuiltinFunctions fn) noexcept
   -> std::string_view {
