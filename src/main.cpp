@@ -17,6 +17,28 @@ import interpreter;
 #  include <windows.h>
 #endif
 
+namespace {
+auto run(std::string_view code) -> void {
+  using namespace state;
+
+  tokenizer::Tokenizer tokenizer(code);
+  parser::Parser parser(tokenizer);
+  validator::SemanticValidator sem_val{};
+  auto const ast = parser.parse_program();
+  try {
+    sem_val.validate(ast);
+  } catch(std::exception const& e) {
+    std::println("statE error: {}", e.what());
+  }
+  interpreter::Interpreter interpreter{};
+  try {
+    interpreter.execute(ast);
+  } catch(std::runtime_error& err) {
+    std::println("{}", err.what());
+  }
+}
+} // namespace
+
 auto main([[maybe_unused]] int argc, [[maybe_unused]] char* argv[]) -> int {
 #ifdef _WIN32
   SetConsoleOutputCP(CP_UTF8);
@@ -128,8 +150,8 @@ auto main([[maybe_unused]] int argc, [[maybe_unused]] char* argv[]) -> int {
   data_structs::Dict dict;
   dict["name"] = "John Doe";
   dict.print();
-
-  std::string_view interpreter_test_code = R"(
+  {
+    std::string_view interpreter_test_code = R"(
     func FuncTest(name: string, age: numeric) @ any {
       let data: any = (3.1415) * 2 ** 2;
       let fn: func = func(age_param: numeric) @ numeric {
@@ -149,20 +171,73 @@ auto main([[maybe_unused]] int argc, [[maybe_unused]] char* argv[]) -> int {
     };
   )";
 
-  tokenizer::Tokenizer interpreter_test_code_tokenizer(interpreter_test_code);
-  parser::Parser interpreter_test_code_parser(interpreter_test_code_tokenizer);
-  auto const interpreter_test_code_decl_vec =
-    interpreter_test_code_parser.parse_program();
-  try {
-    sem_val.validate(interpreter_test_code_decl_vec);
-  } catch(std::exception const& e) {
-    std::println("statE error: {}", e.what());
+    run(interpreter_test_code);
   }
-  interpreter::Interpreter interpreter{};
-  try {
-    interpreter.execute(interpreter_test_code_decl_vec);
-  } catch(std::runtime_error& err) {
-    std::println("{}", err.what());
+
+  // math example code
+  {
+    std::string_view math_code = R"(
+        func TestMath() @ dict {
+          let val: numeric = 10.5;
+          print("original val    : %", formats=array(val));
+          print("round           : %", formats=array(round(val)));
+          print("floor           : %", formats=array(floor(val)));
+          print("ceil            : %", formats=array(ceil(val)));
+
+          print("log10(100)      : %", formats=array(log10(input = 100)));
+          print("exp(1)          : %", formats=array(exp(input = 1)));
+
+          print("erf(1.0)        : %", formats=array(erf(input = 1.0)));
+
+          print("gamma(6) (5!)   : %", formats=array(tgamma(input = 6)));
+
+          return dict(success = true);
+        };
+
+        func TestNASafety(val: numeric|na) @ numeric|na {
+          let result: numeric|na = sqrt(input = val);
+
+          if_else(
+            condition = is_na(input = result),
+            true_fn = func() @ na {
+              print("Warning: Cannot calculate square root of NA!");
+              return;
+             },
+            false_fn = func() @ na {
+              print("Successful Sqrt : %", formats=array(result));
+              return;
+            }
+          );
+
+          return result;
+        };
+
+        func TestTrigonometry() @ dict {
+          let pi: numeric = 3.14159265;
+
+          print("sin(PI / 2)     : %", formats=array(sin(input = pi / 2)));
+          print("cos(PI)         : %", formats=array(cos(input = pi)));
+          print("tanh(0)         : %", formats=array(tanh(input = 0)));
+
+          return dict(status = "OK");
+      };
+
+      state RunAllTests(start_flag: bool) @ dict {
+        TestMath();
+        TestTrigonometry();
+
+        TestNASafety(val = 144);
+        TestNASafety(val = na());
+
+        return dict(tests_finished = true);
+      };
+
+      pipeline SystemTest {
+        Results <- true -> RunAllTests -> Return;
+      };
+      )";
+
+    run(math_code);
   }
 
   return 0;

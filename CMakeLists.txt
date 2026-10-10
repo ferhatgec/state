@@ -29,7 +29,9 @@ target_sources(
 target_sources(
   state PUBLIC FILE_SET CXX_MODULES FILES
   src/builtin_cast.cppm
+  src/builtin_check.cppm
   src/builtin_functions.cppm
+  src/builtin_math.cppm
   src/builtins.cppm
   src/data_structs.cppm
   src/interpreter.cppm

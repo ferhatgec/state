@@ -8,6 +8,8 @@ import std;
 import state;
 import builtin_functions;
 import builtin_cast;
+import builtin_math;
+import builtin_check;
 
 using namespace state::runtime_value;
 using namespace state::builtins;
@@ -44,20 +46,63 @@ class Registry {
     std::equal_to<>
   > registry_;
   // clang-format on
- public:
   void register_fn(std::string_view name, BuiltinFnPtr fn_ptr) {
     registry_[name] = std::make_shared<BuiltinFunction>(name, fn_ptr);
   }
-
+ public:
   Registry() {
     using enum builtin_functions::BuiltinFunctions;
 
-    register_fn(builtin_kws(Array), cast::array_fn);
-    register_fn(builtin_kws(Dict), cast::dict_fn);
-    register_fn(builtin_kws(Na), cast::na_fn);
-    register_fn(builtin_kws(Numeric), cast::numeric_fn);
-    register_fn(builtin_kws(String), cast::string_fn);
-    register_fn(builtin_kws(Bool), cast::bool_fn);
+    register_fn(builtin_kws(Array),     cast::array_fn);
+    register_fn(builtin_kws(Dict),      cast::dict_fn);
+    register_fn(builtin_kws(Na),        cast::na_fn);
+    register_fn(builtin_kws(Numeric),   cast::numeric_fn);
+    register_fn(builtin_kws(String),    cast::string_fn);
+    register_fn(builtin_kws(Bool),      cast::bool_fn);
+    register_fn(builtin_kws(IsArray),   check::is_array_fn);
+    register_fn(builtin_kws(IsDict),    check::is_dict_fn);
+    register_fn(builtin_kws(IsNa),      check::is_na_fn);
+    register_fn(builtin_kws(IsNumeric), check::is_numeric_fn);
+    register_fn(builtin_kws(IsString),  check::is_string_fn);
+    register_fn(builtin_kws(IsBool),    check::is_bool_fn);
+
+    register_fn(builtin_kws(Abs),       math::abs_fn);
+    register_fn(builtin_kws(Sqrt),      math::sqrt_fn);
+    register_fn(builtin_kws(Cbrt),      math::cbrt_fn);
+    register_fn(builtin_kws(Log10),     math::log10_fn);
+    register_fn(builtin_kws(Log2),      math::log2_fn);
+    register_fn(builtin_kws(Ln),        math::ln_fn);
+    register_fn(builtin_kws(Ceil),      math::ceil_fn);
+    register_fn(builtin_kws(Floor),     math::floor_fn);
+    register_fn(builtin_kws(Round),     math::round_fn);
+    register_fn(builtin_kws(Trunc),     math::trunc_fn);
+
+    register_fn(builtin_kws(Sin),       math::sin_fn);
+    register_fn(builtin_kws(Cos),       math::cos_fn);
+    register_fn(builtin_kws(Tan),       math::tan_fn);
+    register_fn(builtin_kws(Asin),      math::asin_fn);
+    register_fn(builtin_kws(Acos),      math::acos_fn);
+    register_fn(builtin_kws(Atan),      math::atan_fn);
+    register_fn(builtin_kws(Sinh),      math::sinh_fn);
+    register_fn(builtin_kws(Cosh),      math::cosh_fn);
+    register_fn(builtin_kws(Tanh),      math::tanh_fn);
+
+    register_fn(builtin_kws(Exp),     math::exp_fn);
+    register_fn(builtin_kws(Exp2),    math::exp2_fn);
+    register_fn(builtin_kws(Log1p),   math::log1p_fn);
+    register_fn(builtin_kws(Erf),     math::erf_fn);
+    register_fn(builtin_kws(Erfc),    math::erfc_fn);
+    register_fn(builtin_kws(TGamma),  math::tgamma_fn);
+    register_fn(builtin_kws(LGamma),  math::lgamma_fn);
+
+    // TODO: these functions are hardcoded for now. will be moved to their
+    //       category soon.
+    registry_[builtin_kws(IfElse)] =
+      std::make_shared<BuiltinFunction>(builtin_kws(IfElse), [](const ArgsMap& args) {
+        auto condition = std::get<BooleanType>(args.at("condition"));
+        if (condition) return std::get<std::shared_ptr<Callable>>(args.at("true_fn"))->call({});
+        return std::get<std::shared_ptr<Callable>>(args.at("false_fn"))->call({});
+      });
 
     registry_[builtin_kws(Print)] = std::make_shared<
       BuiltinFunction>(builtin_kws(Print), [](ArgsMap const& args) {
@@ -99,7 +144,7 @@ class Registry {
               result += fmt_str[i];
             }
           }
-          std::print("{}", result);
+          std::println("{}", result);
           return RuntimeValue{};
         }
 
@@ -114,7 +159,7 @@ class Registry {
         else if(std::holds_alternative<BooleanType>(val))
           std::println("{}", std::get<BooleanType>(val) ? "true" : "false");
         else if(std::holds_alternative<StringType>(val))
-          std::print("{}", unescape(std::get<StringType>(val)));
+          std::println("{}", unescape(std::get<StringType>(val)));
 
         return RuntimeValue{};
       });
