@@ -10,7 +10,7 @@ import state;
 using namespace state::runtime_value;
 
 namespace state::builtins::check {
-template<typename Type>
+template <typename Type>
 [[nodiscard]] auto is_type_fn(ArgsMap const& args) -> bool {
   return std::holds_alternative<Type>(args.at("input"));
 }
