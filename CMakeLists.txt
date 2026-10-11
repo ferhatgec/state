@@ -29,30 +29,32 @@ FetchContent_Declare(
   eigen
   GIT_REPOSITORY https://gitlab.com/libeigen/eigen.git/
   SOURCE_DIR ${CMAKE_CURRENT_SOURCE_DIR}/libs/eigen
-  GIT_TAG        bc3b39870ecb690a623a3f49149a358b95c5781d # https://gitlab.com/libeigen/eigen/-/tags/5.0.1
-  GIT_SHALLOW    TRUE
+  GIT_TAG bc3b39870ecb690a623a3f49149a358b95c5781d # https://gitlab.com/libeigen/eigen/-/tags/5.0.1
+  GIT_SHALLOW TRUE
 )
 
 FetchContent_Declare(
   boost_math
   GIT_REPOSITORY https://github.com/boostorg/math
   SOURCE_DIR ${CMAKE_CURRENT_SOURCE_DIR}/libs/boost_math
-  GIT_TAG        f12be767c04d9499aaa6f88b22d5f1b464c1c27a # https://github.com/boostorg/math/releases/tag/boost-1.92.0
-  GIT_SHALLOW    TRUE
+  GIT_TAG f12be767c04d9499aaa6f88b22d5f1b464c1c27a # https://github.com/boostorg/math/releases/tag/boost-1.92.0
+  GIT_SHALLOW TRUE
 )
 FetchContent_MakeAvailable(eigen boost_math)
 
 add_executable(state src/main.cpp)
-target_link_libraries(state PRIVATE Eigen3::Eigen)
+target_link_libraries(state PRIVATE Eigen3::Eigen Boost::math)
 target_include_directories(state PRIVATE ${boost_math_SOURCE_DIR}/include)
 target_compile_definitions(state PRIVATE BOOST_MATH_STANDALONE)
 
 target_sources(
   state PUBLIC FILE_SET CXX_MODULES FILES
+  src/wrappers/boost.cppm
   src/builtins/cast.cppm
   src/builtins/check.cppm
   src/builtins/functions.cppm
   src/builtins/math.cppm
+  src/wrappers.cppm
   src/builtins.cppm
   src/data_structs.cppm
   src/interpreter.cppm
