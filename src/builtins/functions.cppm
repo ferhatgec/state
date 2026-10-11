@@ -2,7 +2,7 @@
 // Copyright (c) 2026 Ferhat Geçdoğan.
 // This file is part of statE.
 //
-export module builtin_functions;
+export module builtins:functions;
 
 import std;
 

@@ -6,10 +6,11 @@ export module builtins;
 
 import std;
 import state;
-import builtin_functions;
-import builtin_cast;
-import builtin_math;
-import builtin_check;
+
+export import :functions;
+export import :cast;
+export import :math;
+export import :check;
 
 using namespace state::runtime_value;
 using namespace state::builtins;

@@ -7,7 +7,7 @@ export module semantic_validator;
 import std;
 import parser;
 import type_flag;
-import builtin_functions;
+import builtins;
 
 using namespace state::parser;
 

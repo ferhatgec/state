@@ -2,7 +2,7 @@
 // Copyright (c) 2026 Ferhat Geçdoğan.
 // This file is part of statE.
 //
-export module builtin_math;
+export module builtins:math;
 
 import std;
 import state;
