@@ -441,6 +441,7 @@ class Parser {
       case TokenType::TypeDataframe: // dataframe()
       case TokenType::TypeDict:      // dict()
       case TokenType::TypeArray:     // array()
+      case TokenType::TypeMatrix:    // matrix()
       case TokenType::TypeNa:        // na()
       case TokenType::TypeAny: /* any() */ {
         // look ahead if next is '(', it's a function call
@@ -600,6 +601,8 @@ class Parser {
           return TypeFlag::Dict;
         case TokenType::TypeArray:
           return TypeFlag::Array;
+        case TokenType::TypeMatrix:
+          return TypeFlag::Matrix;
         case TokenType::KwFunc:
           return TypeFlag::Func;
         case TokenType::TypeNa:

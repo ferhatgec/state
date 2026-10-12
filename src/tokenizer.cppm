@@ -220,6 +220,8 @@ class Tokenizer {
           return KwReturn;
         if(text == "string")
           return TypeString;
+        if(text == "matrix")
+          return TypeMatrix;
         break;
       case 7:
         if(text == "numeric")
@@ -291,7 +293,7 @@ class Tokenizer {
     return true;
   }
 
-  [[nodiscard]] auto make_token(TokenType type) const noexcept {
+  [[nodiscard]] auto make_token(TokenType type) const noexcept -> Token {
     return Token{
       .type = type,
       .spelling = source_.substr(start_idx_, current_ - start_idx_),
@@ -302,7 +304,7 @@ class Tokenizer {
 
   [[nodiscard]] auto make_token(
     TokenType type, std::string_view manual_text
-  ) const noexcept {
+  ) const noexcept -> Token {
     return Token{
       .type = type,
       .spelling = manual_text,

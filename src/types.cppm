@@ -2,6 +2,8 @@
 // Copyright (c) 2026 Ferhat Geçdoğan.
 // This file is part of statE.
 //
+module;
+#include <Eigen/Core>
 export module state:types;
 
 import std;
@@ -25,4 +27,5 @@ using DataFrameType = std::shared_ptr<data_structs::DataFrame>;
 using DictType = std::shared_ptr<data_structs::Dict>;
 using ArrayType = std::shared_ptr<data_structs::Array>;
 using LambdaType = std::shared_ptr<runtime_value::Callable>;
+using MatrixType = std::shared_ptr<Eigen::MatrixXd>;
 } // namespace state

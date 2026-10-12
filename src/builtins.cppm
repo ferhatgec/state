@@ -4,14 +4,16 @@
 //
 export module builtins;
 
-import std;
 import state;
+import std;
 
 export import :functions;
 export import :cast;
 export import :math;
 export import :check;
-import wrappers;
+export import :linalg;
+export import :stats;
+export import :utils;
 
 using namespace state::runtime_value;
 using namespace state::builtins;
@@ -271,13 +273,68 @@ class Registry {
     // zeta(input: numeric|na) @ numeric|na
     register_fn(builtin_kws(Zeta), stats::zeta_fn);
 
+    // matrix(rows: numeric, cols: numeric, value: numeric = 0.0) @ matrix
+    register_fn(builtin_kws(Matrix), linalg::matrix_create_fn);
+    // transpose(input: matrix) @ matrix
+    register_fn(builtin_kws(Transpose), linalg::transpose_fn);
+    // inverse(input: matrix) @ matrix|na
+    register_fn(builtin_kws(Inverse), linalg::inverse_fn);
+    // trace(input: matrix) @ numeric
+    register_fn(builtin_kws(Trace), linalg::trace_fn);
+    // matmul(a: matrix, b: matrix) @ matrix
+    register_fn(builtin_kws(Matmul), linalg::matmul_fn);
+    // solve(a: matrix, b: matrix) @ matrix
+    register_fn(builtin_kws(Solve), linalg::solve_fn);
+    // eigen(input: matrix) @ dict
+    register_fn(builtin_kws(Eigen), linalg::eigen_fn);
+    // svd(input: matrix) @ dict
+    register_fn(builtin_kws(Svd), linalg::svd_fn);
+    // lm(x: matrix, y: matrix, intercept: bool = true) @ dict
+    register_fn(builtin_kws(Lm), linalg::lm_fn);
+    // nrow(input: matrix) @ numeric
+    register_fn(builtin_kws(NRow), linalg::nrow_fn);
+    // ncol(input: matrix) @ numeric
+    register_fn(builtin_kws(NCol), linalg::ncol_fn);
+    // submatrix(input: matrix, r: numeric, c: numeric, rows: numeric, cols:
+    // numeric) @ matrix
+    register_fn(builtin_kws(Submatrix), linalg::mat_sub_fn);
+
+    // copy(input: any) @ any
+    register_fn(builtin_kws(Copy), utils::copy_fn);
+    // len(input: any) @ numeric
+    register_fn(builtin_kws(Len), utils::len_fn);
+    // type_of(input: any) @ string
+    register_fn(builtin_kws(TypeOf), utils::type_of_fn);
+    // seq(start: numeric, end: numeric, step: numeric = 1.0) @ array
+    register_fn(builtin_kws(Seq), utils::seq_fn);
+    // for_each(input: array, fn: func) @ na
+    register_fn(builtin_kws(ForEach), utils::for_each_fn);
+    // map(input: array, fn: func) @ array
+    register_fn(builtin_kws(Map), utils::map_fn);
+
+    // get(input: array, indices: numeric|array) @ any|array
+    // get(input: dict, keys: string|array) @ any|array
+    // get(input: matrix, r: numeric, c: numeric) @ numeric
+    // get(input: dataframe, cols: string|array) @ array|dataframe
+    // get(input: string, indices: numeric|array) @ string|na
+    // get(input: numeric|bool|na, indices: numeric|array) @ any|array
+    register_fn(builtin_kws(Get), utils::get_fn);
+
+    // set(input: array, indices: numeric|array, to: any|array) @ array
+    // set(input: dict, keys: string|array, to: any|array) @ dict
+    // set(input: matrix, r: numeric, c: numeric, to: numeric) @ matrix
+    // set(input: dataframe, cols: string, to: array) @ dataframe
+    // set(input: string, indices: numeric|array, to: string|array) @ string
+    // set(input: numeric|bool|na, indices: numeric|array, to: any) @ array
+    register_fn(builtin_kws(Set), utils::set_fn);
+
     // if_else(condition: bool, true_fn: func, false_fn: func) @ any
     registry_[builtin_kws(IfElse)] = std::make_shared<BuiltinFunction>(
       builtin_kws(IfElse), [](ArgsMap const& args) {
-        auto condition = std::get<BooleanType>(args.at("condition"));
-        if(condition)
+        if(auto condition = std::get<BooleanType>(args.at("condition")))
           return std::get<std::shared_ptr<Callable>>(args.at("true_fn"))
             ->call({});
+
         return std::get<std::shared_ptr<Callable>>(args.at("false_fn"))
           ->call({});
       }
@@ -288,6 +345,7 @@ class Registry {
       BuiltinFunction>(builtin_kws(Print), [](ArgsMap const& args) {
       if(!args.contains("input"))
         return RuntimeValue{};
+
       auto const& val = args.at("input");
 
       auto unescape = [](std::string_view s) {
@@ -310,8 +368,8 @@ class Registry {
         return res;
       };
 
-      if(std::holds_alternative<std::string>(val) && args.contains("formats")) {
-        auto const fmt_str = unescape(std::get<std::string>(val));
+      if(std::holds_alternative<StringType>(val) && args.contains("formats")) {
+        auto const fmt_str = unescape(std::get<StringType>(val));
         auto const formats_arr = std::get<ArrayType>(args.at("formats"));
 
         std::string result;
@@ -328,18 +386,11 @@ class Registry {
         return RuntimeValue{};
       }
 
-      if(std::holds_alternative<DataFrameType>(val))
-        std::get<DataFrameType>(val)->print();
-      else if(std::holds_alternative<DictType>(val))
-        std::get<DictType>(val)->print();
-      else if(std::holds_alternative<ArrayType>(val))
-        std::get<ArrayType>(val)->print();
-      else if(std::holds_alternative<NumericType>(val))
-        std::println("{:g}", std::get<NumericType>(val));
-      else if(std::holds_alternative<BooleanType>(val))
-        std::println("{}", std::get<BooleanType>(val) ? "true" : "false");
-      else if(std::holds_alternative<StringType>(val))
+      if(std::holds_alternative<StringType>(val)) {
         std::println("{}", unescape(std::get<StringType>(val)));
+      } else {
+        std::println("{}", data_structs::to_string(val));
+      }
 
       return RuntimeValue{};
     });

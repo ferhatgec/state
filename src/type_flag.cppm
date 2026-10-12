@@ -19,6 +19,7 @@ enum class TypeFlag : MaskType {
   Array = 1U << 5U,
   Na = 1U << 6U,
   Func = 1U << 7U,
+  Matrix = 1U << 8U,
   Any = 0xFFFF,
 };
 
@@ -27,16 +28,17 @@ struct TypeMapping {
   std::string_view name;
 };
 
-constexpr auto TYPE_NAMES = std::to_array<TypeMapping>({
-  {.flag = TypeFlag::Numeric, .name = "numeric"},
-  {.flag = TypeFlag::String, .name = "string"},
-  {.flag = TypeFlag::Bool, .name = "bool"},
-  {.flag = TypeFlag::Dataframe, .name = "dataframe"},
-  {.flag = TypeFlag::Dict, .name = "dict"},
-  {.flag = TypeFlag::Array, .name = "array"},
-  {.flag = TypeFlag::Na, .name = "na"},
-  {.flag = TypeFlag::Func, .name = "func"},
-});
+constexpr auto TYPE_NAMES = std::to_array<TypeMapping>(
+  {{.flag = TypeFlag::Numeric, .name = "numeric"},
+   {.flag = TypeFlag::String, .name = "string"},
+   {.flag = TypeFlag::Bool, .name = "bool"},
+   {.flag = TypeFlag::Dataframe, .name = "dataframe"},
+   {.flag = TypeFlag::Dict, .name = "dict"},
+   {.flag = TypeFlag::Array, .name = "array"},
+   {.flag = TypeFlag::Na, .name = "na"},
+   {.flag = TypeFlag::Func, .name = "func"},
+   {.flag = TypeFlag::Matrix, .name = "matrix"}}
+);
 
 [[nodiscard]] consteval auto get_type_string(TypeFlag type) noexcept
   -> std::string_view {

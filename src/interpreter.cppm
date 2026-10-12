@@ -166,6 +166,8 @@ class Interpreter {
         return TypeFlag::Dict;
       if(std::holds_alternative<ArrayType>(val))
         return TypeFlag::Array;
+      if(std::holds_alternative<MatrixType>(val))
+        return TypeFlag::Matrix;
       if(std::holds_alternative<LambdaType>(val))
         return TypeFlag::Func;
       if(std::holds_alternative<NaType>(val))
@@ -403,9 +405,20 @@ class Interpreter {
 [[nodiscard]] auto UserCallable::call(ArgsMap const& args) -> RuntimeValue {
   auto local_env = std::make_shared<Environment>(closure_);
 
-  for(auto const& param : lambda_->params) {
-    if(std::string p_name(param.name); args.contains(p_name)) {
+  for(auto i{0UZ}; i < lambda_->params.size(); ++i) {
+    auto const& param = lambda_->params[i];
+    std::string p_name(param.name);
+
+    if(args.contains(p_name)) {
       auto arg_val = args.at(p_name);
+      interpreter_->check_type(p_name, param.type_mask, arg_val);
+      local_env->define(param.name, std::move(arg_val));
+    } else if(auto auto_idx = std::format("_{}", i); args.contains(auto_idx)) {
+      auto arg_val = args.at(std::move(auto_idx));
+      interpreter_->check_type(p_name, param.type_mask, arg_val);
+      local_env->define(param.name, std::move(arg_val));
+    } else if(i == 0 && args.contains("input")) {
+      auto arg_val = args.at("input");
       interpreter_->check_type(p_name, param.type_mask, arg_val);
       local_env->define(param.name, std::move(arg_val));
     } else {

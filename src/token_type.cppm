@@ -24,6 +24,7 @@ enum class TokenType : std::uint8_t {
   TypeDataframe,
   TypeDict,
   TypeArray,
+  TypeMatrix,
   TypeNa,
 
   OpAt,
@@ -98,6 +99,8 @@ enum class TokenType : std::uint8_t {
       return "dict";
     case TypeArray:
       return "array";
+    case TypeMatrix:
+      return "matrix";
     case TypeNa:
       return "na";
 

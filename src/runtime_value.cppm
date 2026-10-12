@@ -25,7 +25,8 @@ using RuntimeValue = std::variant<
   DataFrameType,
   DictType,
   ArrayType,
-  LambdaType
+  LambdaType,
+  MatrixType
 >;
 
 using ArgsMap = std::unordered_map<

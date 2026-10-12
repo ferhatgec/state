@@ -49,12 +49,13 @@ target_compile_definitions(state PRIVATE BOOST_MATH_STANDALONE)
 
 target_sources(
   state PUBLIC FILE_SET CXX_MODULES FILES
-  src/wrappers/boost.cppm
   src/builtins/cast.cppm
   src/builtins/check.cppm
   src/builtins/functions.cppm
+  src/builtins/linalg.cppm
   src/builtins/math.cppm
-  src/wrappers.cppm
+  src/builtins/stats.cppm
+  src/builtins/utils.cppm
   src/builtins.cppm
   src/data_structs.cppm
   src/interpreter.cppm
@@ -69,3 +70,7 @@ target_sources(
   src/types.cppm
   src/unparser.cppm
 )
+
+if(MSVC)
+  target_compile_options(state PRIVATE /bigobj)
+endif()

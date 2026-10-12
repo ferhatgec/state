@@ -10,8 +10,9 @@ export namespace state::builtin_functions {
 // clang-format off
 enum class BuiltinFunctions : std::uint16_t {
   Print, IfElse,
+
   // builtins/cast.cppm
-  Array, Dict, Na, Numeric, String, Bool,
+  Array, Dict, Na, Numeric, String, Bool, Matrix,
 
   // builtins/check.cppm
   IsArray, IsDict, IsNa, IsNumeric, IsString, IsBool,
@@ -37,13 +38,20 @@ enum class BuiltinFunctions : std::uint16_t {
   DCauchy, PCauchy, QCauchy,
   DLNorm, PLNorm, QLNorm,
   DLaplace, PLaplace, QLaplace,
-  DiGamma, TriGamma, BetaFunc, Zeta
+  DiGamma, TriGamma, BetaFunc, Zeta, Legendre,
+
+  // builtins/linalg.cppm
+  Transpose, Inverse, Trace, Matmul, Solve, Eigen, Svd, Lm, NRow, NCol, Submatrix,
+
+  // builtins/utils.cppm
+  Copy, Get, Set, Len, TypeOf, Seq, ForEach, Map,
 };
 
 constexpr auto builtin_func_kws = std::to_array<std::string_view>({
   "print", "if_else",
+
   // builtins/cast.cppm
-  "array", "dict", "na", "numeric", "string", "bool",
+  "array", "dict", "na", "numeric", "string", "bool", "matrix",
 
   // builtins/check.cppm
   "is_array", "is_dict", "is_na", "is_numeric", "is_string", "is_bool",
@@ -69,7 +77,13 @@ constexpr auto builtin_func_kws = std::to_array<std::string_view>({
   "dcauchy", "pcauchy", "qcauchy",
   "dlnorm", "plnorm", "qlnorm",
   "dlaplace", "plaplace", "qlaplace",
-  "digamma", "trigamma", "beta_func", "zeta",
+  "digamma", "trigamma", "beta_func", "zeta", "legendre",
+
+  // builtins/linalg.cppm
+  "transpose", "inverse", "trace", "matmul", "solve", "eigen", "svd", "lm", "nrow", "ncol", "submatrix",
+
+  // builtins/utils.cppm
+  "copy", "get", "set", "len", "type_of", "seq", "for_each", "map",
 });
 // clang-format on
 

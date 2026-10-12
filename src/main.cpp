@@ -239,6 +239,108 @@ auto main([[maybe_unused]] int argc, [[maybe_unused]] char* argv[]) -> int {
 
     run(math_code);
   }
+  // matrix test code
+  {
+    std::string_view matrix_code = R"(
+    func TestLinearAlgebra() @ dict {
+      let A: matrix = matrix(rows=2.0, cols=2.0, value=2.0);
+      let B: matrix = matrix(rows=2.0, cols=2.0, value=3.0);
 
+      set(input=A, r=0.0, c=1.0, to=5.0);
+      set(input=A, r=1.0, c=0.0, to=7.0);
+
+      let a_01: numeric = get(input=A, r=0.0, c=1.0);
+      print("A(0,1): (expected 5): %", formats=array(a_01));
+
+      let A_T: matrix   = transpose(input=A);
+      let A_inv: matrix = inverse(input=A);
+      let tr: numeric   = trace(input=A);
+      let C: matrix     = matmul(a=A, b=B);
+
+      print("A * B:\n%", formats=array(C));
+
+      return dict(status="OK");
+    };
+
+    func TestRegression() @ dict {
+      let X: matrix = matrix(rows=3.0, cols=1.0, value=0.0);
+      set(input=X, r=0.0, c=0.0, to=1.0);
+      set(input=X, r=1.0, c=0.0, to=2.0);
+      set(input=X, r=2.0, c=0.0, to=3.0);
+
+      let Y: matrix = matrix(rows=3.0, cols=1.0, value=0.0);
+      set(input=Y, r=0.0, c=0.0, to=3.0);
+      set(input=Y, r=1.0, c=0.0, to=5.0);
+      set(input=Y, r=2.0, c=0.0, to=7.0);
+
+      let model: dict = lm(x=X, y=Y, intercept=true);
+
+      print("R^2: %", formats=array(get(input=model, keys="r_squared")));
+
+      print("Coeff matrix (Beta):\n%", formats=array(get(input=model, keys="coefficients")));
+
+      print("Standard errors:\n%", formats=array(get(input=model, keys="standard_errors")));
+
+      return model;
+    };
+
+    state RunMatrixTests(start: bool) @ dict {
+      TestLinearAlgebra();
+      TestRegression();
+      return dict(success=true);
+    };
+
+    pipeline ML_Flow {
+      Results <- true -> RunMatrixTests -> Return;
+    };
+    )";
+
+    run(matrix_code);
+  }
+
+  {
+    std::string_view utils_code = R"(
+    func ProcessArray(arr: array) @ array {
+      let mapped: array = map(input=arr, fn=func(x: numeric) @ numeric {
+        return x * x;
+      });
+
+      for_each(input=mapped, fn=func(x: numeric) @ na {
+        print("Val: %", formats=array(x));
+        return na();
+      });
+
+      return mapped;
+    };
+
+    state RunUtilsTests(start: bool) @ dict {
+      let s: array = seq(start=1.0, end=5.0, step=1.0);
+
+      let len_s: numeric = len(input=s);
+      print("Seq len: %. Seq: %", formats=array(len_s, s));
+
+      let type_s: string = type_of(input=s);
+      print("Type of s: %", formats=array(type_s));
+
+      let copied: array = copy(input=s);
+      set(input=copied, indices=0, to=99.0);
+
+      print("Original [0]: %", formats=array(get(input=s, indices=0.0)));
+      print("Copied [0]: %", formats=array(get(input=copied, indices=0.0)));
+
+      ProcessArray(arr=s);
+
+      return dict(success=true);
+    };
+
+    pipeline Utils_Flow {
+      Res <- true -> RunUtilsTests -> Return;
+    };
+    )";
+
+    run(utils_code);
+  }
+
+  //
   return 0;
 }

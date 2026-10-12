@@ -15,24 +15,7 @@ auto mean(DataFrame const* df, std::string const& col_name) -> NumericType;
 } // namespace state::data_structs::detail
 
 export namespace state::data_structs {
-[[nodiscard]] auto to_string(RuntimeValue const& val) -> std::string {
-  return std::visit(
-    []<typename T0>(T0&& arg) -> std::string {
-      using T = std::decay_t<T0>;
-      if constexpr(std::is_same_v<T, NaType>)
-        return "na";
-      else if constexpr(std::is_same_v<T, NumericType>)
-        return std::format("{:g}", arg);
-      else if constexpr(std::is_same_v<T, StringType>)
-        return arg;
-      else if constexpr(std::is_same_v<T, BooleanType>)
-        return arg ? "true" : "false";
-      else
-        return "[Object]";
-    },
-    val
-  );
-}
+[[nodiscard]] auto to_string(RuntimeValue const& val) -> std::string;
 
 class DataFrame {
   struct Storage {
@@ -127,7 +110,7 @@ class DataFrame {
     for(auto const& name : data_->column_names)
       new_data->columns[name] = {};
 
-    for(size_t i = 0; i < data_->row_count; ++i) {
+    for(auto i{0UZ}; i < data_->row_count; ++i) {
       auto keep_row{true};
       ArgsMap row_args;
       for(auto const& name : data_->column_names)
@@ -180,26 +163,53 @@ class DataFrame {
     return std::ranges::contains(data_->column_names, col_name);
   }
 
-  auto print() const -> void {
-    std::println(
-      "\nDataFrame ({} rows, {} columns):",
+  [[nodiscard]] auto get_row_count() const -> std::size_t {
+    return data_->row_count;
+  }
+  [[nodiscard]] auto get_col_count() const -> std::size_t {
+    return data_->column_names.size();
+  }
+  [[nodiscard]] auto get_col_names() const -> std::vector<StringType> const& {
+    return data_->column_names;
+  }
+
+  [[nodiscard]] auto to_string() const -> std::string {
+    std::string res;
+    res.reserve((data_->row_count * data_->column_names.size() * 15) + 100);
+    auto out = std::back_inserter(res);
+
+    std::format_to(
+      out,
+      "\nDataFrame ({} rows, {} columns):\n",
       data_->row_count,
       data_->column_names.size()
     );
+
     if(data_->row_count == 0)
-      return;
-    std::print("  {:<5} ", "INDEX");
-    for(auto const& name : data_->column_names)
-      std::print("{:<15} ", name);
-    std::println("");
-    for(auto i = 0UZ; i < data_->row_count; ++i) {
-      std::print("  {:<5} ", i);
-      for(auto const& name : data_->column_names)
-        std::print("{:<15} ", to_string(data_->columns.at(name)[i]));
-      std::println("");
+      return res;
+
+    std::format_to(out, "  {:<5} ", "INDEX");
+    for(auto const& name : data_->column_names) {
+      std::format_to(out, "{:<15} ", name);
     }
-    std::println("");
+    std::format_to(out, "\n");
+
+    for(auto i{0UZ}; i < data_->row_count; ++i) {
+      std::format_to(out, "  {:<5} ", i);
+      for(auto const& name : data_->column_names) {
+        std::format_to(
+          out,
+          "{:<15} ",
+          state::data_structs::to_string(data_->columns.at(name)[i])
+        );
+      }
+      std::format_to(out, "\n");
+    }
+
+    return res;
   }
+
+  auto print() const -> void { std::println("{}", to_string()); }
 };
 
 class Dict {
@@ -224,11 +234,24 @@ class Dict {
     return data_.contains(key) ? data_.at(key) : NaType{};
   }
 
-  auto print() const -> void {
-    std::println("Dict ({} keys):", data_.size());
+  [[nodiscard]] auto size() const -> std::size_t { return data_.size(); }
+  [[nodiscard]] auto get_map() const -> auto const& { return data_; }
+
+  [[nodiscard]] auto to_string() const -> std::string {
+    std::string res;
+    res.reserve(data_.size() * 30);
+    auto out = std::back_inserter(res);
+
+    std::format_to(out, "Dict ({} keys):\n", data_.size());
     for(auto const& [k, v] : data_) {
-      std::println("  \"{}\": {}", k, to_string(v));
+      std::format_to(
+        out, "  \"{}\": {}\n", k, state::data_structs::to_string(v)
+      );
     }
+
+    if(!res.empty() && res.back() == '\n')
+      res.pop_back();
+    return res;
   }
 
   [[nodiscard]] auto operator[](std::string const& col_name) -> RuntimeValue& {
@@ -241,6 +264,8 @@ class Dict {
       return it->second;
     throw std::runtime_error(std::format("dict has no column {}!", col_name));
   }
+
+  auto print() const -> void { std::println("{}", to_string()); }
 };
 
 class Array {
@@ -258,15 +283,74 @@ class Array {
     return elements_;
   }
 
-  [[nodiscard]] auto get(size_t index) const -> RuntimeValue {
+  [[nodiscard]] auto get(std::size_t index) const -> RuntimeValue {
     return index < elements_.size() ? elements_[index] : NaType{};
   }
 
-  auto print() const -> void {
-    std::print("Array [ ");
-    for(auto const& e : elements_)
-      std::print("{} ", to_string(e));
-    std::println("]");
+  auto set(std::size_t index, RuntimeValue val) -> void {
+    if(index >= elements_.size()) {
+      // fill with na if size exceeds
+      elements_.resize(index + 1, NaType{});
+    }
+    elements_[index] = std::move(val);
   }
+
+  [[nodiscard]] auto to_string() const -> std::string {
+    std::string res;
+    res.reserve((elements_.size() * 10) + 4);
+
+    auto out = std::back_inserter(res);
+    std::format_to(out, "[ ");
+
+    for(auto const& e : elements_) {
+      std::format_to(out, "{} ", state::data_structs::to_string(e));
+    }
+
+    std::format_to(out, "]");
+    return res;
+  }
+
+  auto print() const -> void { std::println("{}", to_string()); }
 };
+
+[[nodiscard]] auto to_string(RuntimeValue const& val) -> std::string {
+  return std::visit(
+    []<typename T0>(T0&& arg) -> std::string {
+      using T = std::decay_t<T0>;
+      if constexpr(std::is_same_v<T, NaType>) {
+        return "na";
+      } else if constexpr(std::is_same_v<T, NumericType>) {
+        return std::format("{:g}", arg);
+      } else if constexpr(std::is_same_v<T, StringType>) {
+        return arg;
+      } else if constexpr(std::is_same_v<T, BooleanType>) {
+        return arg ? "true" : "false";
+      } else if constexpr(std::is_same_v<T, MatrixType>) {
+        std::string res;
+        res.reserve((arg->size() * 12) + (arg->rows() * 4) + 2);
+        auto out = std::back_inserter(res);
+
+        std::format_to(out, "\n");
+        for(long r = 0; r < arg->rows(); ++r) {
+          std::format_to(out, "  ");
+          for(long c = 0; c < arg->cols(); ++c) {
+            std::format_to(out, "{:>10g} ", (*arg)(r, c));
+          }
+          std::format_to(out, "\n");
+        }
+        return res;
+      } else if constexpr(
+        std::is_same_v<T, ArrayType> || std::is_same_v<T, DictType> ||
+        std::is_same_v<T, DataFrameType>
+      ) {
+        return arg->to_string();
+      } else if constexpr(std::is_same_v<T, LambdaType>) {
+        return std::format("<func: {}>", arg->name());
+      } else {
+        return "[Object]";
+      }
+    },
+    val
+  );
+}
 } // namespace state::data_structs
