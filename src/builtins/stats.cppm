@@ -37,6 +37,7 @@ export module builtins:stats;
 import state;
 
 using namespace state::runtime_value;
+using namespace state::data_structs;
 using namespace boost::math;
 
 namespace state::builtins::stats {
@@ -77,6 +78,45 @@ namespace {
     return std::nullopt;
   }
   return std::get<NumericType>(args.at(std::string(key)));
+}
+
+[[nodiscard]] auto get_numeric_array(
+  ArgsMap const& args, std::string_view fn_name, bool& has_na
+) -> std::vector<NumericType> {
+  if(!args.contains("input"))
+    throw std::runtime_error(
+      std::format("{} error: 'input' is required.", fn_name)
+    );
+
+  auto const* arr_ptr = std::get_if<ArrayType>(&args.at("input"));
+  if(!arr_ptr)
+    throw std::runtime_error(
+      std::format("{} error: 'input' must be an array.", fn_name)
+    );
+
+  bool na_rm{false};
+  if(args.contains("na_rm")) {
+    if(auto const* b = std::get_if<BooleanType>(&args.at("na_rm")))
+      na_rm = *b;
+  }
+
+  std::vector<NumericType> res;
+  has_na = false;
+
+  for(auto const& val : (*arr_ptr)->get_vec()) {
+    if(std::holds_alternative<NaType>(val)) {
+      has_na = true;
+      if(!na_rm)
+        return {};
+    } else if(auto const* num = std::get_if<NumericType>(&val)) {
+      res.push_back(*num);
+    } else {
+      throw std::runtime_error(
+        std::format("{} error: array elements must be numeric.", fn_name)
+      );
+    }
+  }
+  return res;
 }
 } // namespace
 } // namespace state::builtins::stats
@@ -526,5 +566,110 @@ export namespace state::builtins::stats {
   if(!target)
     return NaType{};
   return RuntimeValue{zeta(*target)};
+}
+
+// TODO: in-place as an option.
+[[nodiscard]] auto drop_na_fn(ArgsMap const& args) -> RuntimeValue {
+  if(!args.contains("input"))
+    throw std::runtime_error("drop_na error: 'input' is required.");
+  auto const& input_val = args.at("input");
+
+  if(auto const* arr_ptr = std::get_if<ArrayType>(&input_val)) {
+    auto res = std::make_shared<Array>();
+    for(auto const& val : (*arr_ptr)->get_vec()) {
+      if(!std::holds_alternative<NaType>(val)) {
+        res->push(val);
+      }
+    }
+    return RuntimeValue{res};
+  }
+  if(auto const* df_ptr = std::get_if<DataFrameType>(&input_val)) {
+    return RuntimeValue{(*df_ptr)->drop_na()};
+  }
+  throw std::runtime_error(
+    "drop_na error: 'input' must be an array or dataframe."
+  );
+}
+
+[[nodiscard]] auto mean_fn(ArgsMap const& args) -> RuntimeValue {
+  bool has_na {false};
+  auto const vec = get_numeric_array(args, "mean", has_na);
+  if(has_na && vec.empty())
+    return NaType{};
+  if(vec.empty())
+    return RuntimeValue{NaType{}};
+
+  NumericType const sum = std::accumulate(vec.begin(), vec.end(), 0.0);
+  return RuntimeValue{sum / vec.size()};
+}
+
+[[nodiscard]] auto median_fn(ArgsMap const& args) -> RuntimeValue {
+  bool has_na{false};
+  auto vec = get_numeric_array(args, "median", has_na);
+  if(has_na && vec.empty())
+    return NaType{};
+  if(vec.empty())
+    return RuntimeValue{NaType{}};
+
+  std::ranges::sort(vec);
+  auto const n = vec.size();
+  if(n % 2 == 0) {
+    return RuntimeValue{(vec[n / 2 - 1] + vec[n / 2]) / 2.0};
+  }
+  return RuntimeValue{vec[n / 2]};
+}
+
+[[nodiscard]] auto var_fn(ArgsMap const& args) -> RuntimeValue {
+  bool has_na{false};
+  auto vec = get_numeric_array(args, "var", has_na);
+  if(has_na && vec.empty())
+    return NaType{};
+  if(vec.size() < 2)
+    return RuntimeValue{NaType{}};
+
+  NumericType const mean = std::accumulate(vec.begin(), vec.end(), 0.0) / vec.size();
+  NumericType const sq_sum = std::accumulate(
+    vec.begin(), vec.end(), 0.0, [mean](double acc, double val) {
+      return acc + (val - mean) * (val - mean);
+    }
+  );
+  return RuntimeValue{sq_sum / (vec.size() - 1)}; // sample variance (n-1)
+}
+
+[[nodiscard]] auto sd_fn(ArgsMap const& args) -> RuntimeValue {
+  auto var_res = var_fn(args);
+  if(std::holds_alternative<NaType>(var_res))
+    return NaType{};
+  return RuntimeValue{std::sqrt(std::get<NumericType>(var_res))};
+}
+
+[[nodiscard]] auto min_fn(ArgsMap const& args) -> RuntimeValue {
+  bool has_na{false};
+  auto vec = get_numeric_array(args, "min", has_na);
+  if(has_na && vec.empty())
+    return NaType{};
+  if(vec.empty())
+    return RuntimeValue{NaType{}};
+  return RuntimeValue{*std::ranges::min_element(vec)};
+}
+
+[[nodiscard]] auto max_fn(ArgsMap const& args) -> RuntimeValue {
+  bool has_na{false};
+  auto vec = get_numeric_array(args, "max", has_na);
+  if(has_na && vec.empty())
+    return NaType{};
+  if(vec.empty())
+    return RuntimeValue{NaType{}};
+  return RuntimeValue{*std::ranges::max_element(vec)};
+}
+
+[[nodiscard]] auto sum_fn(ArgsMap const& args) -> RuntimeValue {
+  bool has_na{false};
+  auto vec = get_numeric_array(args, "sum", has_na);
+  if(has_na && vec.empty())
+    return NaType{};
+  if(vec.empty())
+    return RuntimeValue{0.0};
+  return RuntimeValue{std::accumulate(vec.begin(), vec.end(), 0.0)};
 }
 } // namespace state::builtins::stats

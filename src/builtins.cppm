@@ -273,6 +273,23 @@ class Registry {
     // zeta(input: numeric|na) @ numeric|na
     register_fn(builtin_kws(Zeta), stats::zeta_fn);
 
+    // drop_na(input: array|dataframe) @ array|dataframe
+    register_fn(builtin_kws(DropNa), stats::drop_na_fn);
+    // mean(input: array, na_rm: bool = false) @ numeric|na
+    register_fn(builtin_kws(Mean), stats::mean_fn);
+    // median(input: array, na_rm: bool = false) @ numeric|na
+    register_fn(builtin_kws(Median), stats::median_fn);
+    // var(input: array, na_rm: bool = false) @ numeric|na
+    register_fn(builtin_kws(Var), stats::var_fn);
+    // sd(input: array, na_rm: bool = false) @ numeric|na
+    register_fn(builtin_kws(Sd), stats::sd_fn);
+    // min(input: array, na_rm: bool = false) @ numeric|na
+    register_fn(builtin_kws(Min), stats::min_fn);
+    // max(input: array, na_rm: bool = false) @ numeric|na
+    register_fn(builtin_kws(Max), stats::max_fn);
+    // sum(input: array, na_rm: bool = false) @ numeric|na
+    register_fn(builtin_kws(Sum), stats::sum_fn);
+
     // matrix(input: array|dataframe) @ matrix
     // matrix(rows: numeric, cols: numeric, value: numeric = 0.0) @ matrix
     // matrix(input: array, rows: numeric, cols: numeric) @ matrix

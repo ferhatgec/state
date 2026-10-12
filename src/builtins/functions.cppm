@@ -39,6 +39,7 @@ enum class BuiltinFunctions : std::uint16_t {
   DLNorm, PLNorm, QLNorm,
   DLaplace, PLaplace, QLaplace,
   DiGamma, TriGamma, BetaFunc, Zeta, Legendre,
+  DropNa, Mean, Median, Var, Sd, Min, Max, Sum,
 
   // builtins/linalg.cppm
   Transpose, Inverse, Trace, Matmul, Solve, Eigen, Svd, Lm, NRow, NCol, Submatrix,
@@ -78,6 +79,7 @@ constexpr auto builtin_func_kws = std::to_array<std::string_view>({
   "dlnorm", "plnorm", "qlnorm",
   "dlaplace", "plaplace", "qlaplace",
   "digamma", "trigamma", "beta_func", "zeta", "legendre",
+  "drop_na", "mean", "median", "var", "sd", "min", "max", "sum",
 
   // builtins/linalg.cppm
   "transpose", "inverse", "trace", "matmul", "solve", "eigen", "svd", "lm", "nrow", "ncol", "submatrix",

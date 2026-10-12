@@ -210,6 +210,30 @@ class DataFrame {
   }
 
   auto print() const -> void { std::println("{}", to_string()); }
+
+  // TODO: in-place as an option.
+  [[nodiscard]] auto drop_na() const -> std::shared_ptr<DataFrame> {
+    auto new_data = std::make_shared<Storage>();
+    new_data->column_names = data_->column_names;
+    for(auto const& name : data_->column_names)
+      new_data->columns[name] = {};
+
+    for(auto i{0UZ}; i < data_->row_count; ++i) {
+      bool keep_row{true};
+      for(auto const& name : data_->column_names) {
+        if(std::holds_alternative<NaType>(data_->columns.at(name)[i])) {
+          keep_row = false;
+          break;
+        }
+      }
+      if(keep_row) {
+        for(auto const& name : data_->column_names)
+          new_data->columns.at(name).push_back(data_->columns.at(name)[i]);
+        new_data->row_count++;
+      }
+    }
+    return std::make_shared<DataFrame>(new_data, lazy_filters_);
+  }
 };
 
 class Dict {
