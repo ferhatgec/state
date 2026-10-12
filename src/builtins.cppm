@@ -350,48 +350,57 @@ class Registry {
 
       auto unescape = [](std::string_view s) {
         std::string res;
+        res.reserve(s.length());
+        auto out = std::back_inserter(res);
+
         for(auto i = 0UZ; i < s.length(); ++i) {
           if(s[i] == '\\' && i + 1 < s.length()) {
             if(s[i + 1] == 'n') {
-              res += '\n';
+              *out++ = '\n';
               i++;
               continue;
             }
             if(s[i + 1] == 't') {
-              res += '\t';
+              *out++ = '\t';
               i++;
               continue;
             }
           }
-          res += s[i];
+          *out++ = s[i];
         }
         return res;
       };
-
+      // formatted print, now uses pre-reserving output string estimate
+      // to reduce overhead of runtime allocations.
       if(std::holds_alternative<StringType>(val) && args.contains("formats")) {
         auto const fmt_str = unescape(std::get<StringType>(val));
         auto const formats_arr = std::get<ArrayType>(args.at("formats"));
 
         std::string result;
+        result.reserve(fmt_str.length() + (formats_arr->get_vec().size() * 10));
+        auto out = std::back_inserter(result);
+
         auto arr_idx{0UZ};
         for(auto i = 0UZ; i < fmt_str.length(); ++i) {
           if(fmt_str[i] == '%' && arr_idx < formats_arr->get_vec().size()) {
-            result +=
-              data_structs::to_string(formats_arr->get_vec()[arr_idx++]);
+            std::format_to(
+              out,
+              "{}",
+              data_structs::to_string(formats_arr->get_vec()[arr_idx++])
+            );
           } else {
-            result += fmt_str[i];
+            *out++ = fmt_str[i];
           }
         }
         std::println("{}", result);
         return RuntimeValue{};
       }
-
+      // unformatted print
       if(std::holds_alternative<StringType>(val)) {
         std::println("{}", unescape(std::get<StringType>(val)));
       } else {
         std::println("{}", data_structs::to_string(val));
       }
-
       return RuntimeValue{};
     });
   }
