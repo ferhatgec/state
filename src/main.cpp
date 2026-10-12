@@ -43,6 +43,7 @@ auto main([[maybe_unused]] int argc, [[maybe_unused]] char* argv[]) -> int {
 #ifdef _WIN32
   SetConsoleOutputCP(CP_UTF8);
 #endif
+
   std::string_view code = R"(
     func FuncTest(input: any-(string|numeric), age: numeric) @ na {
       return 40 * 2 + 10;
@@ -315,6 +316,8 @@ auto main([[maybe_unused]] int argc, [[maybe_unused]] char* argv[]) -> int {
 
     state RunUtilsTests(start: bool) @ dict {
       let s: array = seq(start=1.0, end=5.0, step=1.0);
+      let mat: any = matrix(s);
+      print("Array -> Matrix cast, no row/column spec.: %", formats=array(mat));
 
       let len_s: numeric = len(input=s);
       print("Seq len: %. Seq: %", formats=array(len_s, s));
@@ -340,7 +343,5 @@ auto main([[maybe_unused]] int argc, [[maybe_unused]] char* argv[]) -> int {
 
     run(utils_code);
   }
-
-  //
   return 0;
 }

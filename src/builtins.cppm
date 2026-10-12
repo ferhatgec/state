@@ -48,7 +48,7 @@ class Registry {
     std::equal_to<>
   > registry_;
   // clang-format on
-  void register_fn(std::string_view name, BuiltinFnPtr fn_ptr) {
+  auto register_fn(std::string_view name, BuiltinFnPtr fn_ptr) -> void {
     registry_[name] = std::make_shared<BuiltinFunction>(name, fn_ptr);
   }
 
@@ -273,8 +273,10 @@ class Registry {
     // zeta(input: numeric|na) @ numeric|na
     register_fn(builtin_kws(Zeta), stats::zeta_fn);
 
+    // matrix(input: array|dataframe) @ matrix
     // matrix(rows: numeric, cols: numeric, value: numeric = 0.0) @ matrix
-    register_fn(builtin_kws(Matrix), linalg::matrix_create_fn);
+    // matrix(input: array, rows: numeric, cols: numeric) @ matrix
+    register_fn(builtin_kws(Matrix), linalg::matrix_fn);
     // transpose(input: matrix) @ matrix
     register_fn(builtin_kws(Transpose), linalg::transpose_fn);
     // inverse(input: matrix) @ matrix|na
@@ -311,6 +313,10 @@ class Registry {
     register_fn(builtin_kws(ForEach), utils::for_each_fn);
     // map(input: array, fn: func) @ array
     register_fn(builtin_kws(Map), utils::map_fn);
+    // filter(input: dataframe, fn: func) @ dataframe
+    register_fn(builtin_kws(Filter), utils::filter_fn);
+    // collect(input: dataframe) @ dataframe
+    register_fn(builtin_kws(Collect), utils::collect_fn);
 
     // get(input: array, indices: numeric|array) @ any|array
     // get(input: dict, keys: string|array) @ any|array

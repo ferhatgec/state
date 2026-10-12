@@ -500,4 +500,27 @@ export namespace state::builtins::utils {
 
   return RuntimeValue{result_arr};
 }
+
+[[nodiscard]] auto filter_fn(ArgsMap const& args) -> RuntimeValue {
+  if (!args.contains("input") || !args.contains("fn"))
+    throw std::runtime_error("filter error: 'input' (dataframe) and 'fn' (func) required.");
+
+  auto const& input_val = args.at("input");
+  if (auto const* df = std::get_if<DataFrameType>(&input_val)) {
+    auto const fn = std::get<LambdaType>(args.at("fn"));
+    return RuntimeValue{(*df)->lazy_filter(fn)};
+  }
+  throw std::runtime_error("filter error: 'input' must be a dataframe.");
+}
+
+[[nodiscard]] auto collect_fn(ArgsMap const& args) -> RuntimeValue {
+  if (!args.contains("input"))
+    throw std::runtime_error("collect error: 'input' required.");
+
+  auto const& input_val = args.at("input");
+  if (auto const* df = std::get_if<DataFrameType>(&input_val)) {
+    return RuntimeValue{(*df)->collect()};
+  }
+  throw std::runtime_error("collect error: 'input' must be a dataframe.");
+}
 } // namespace state::builtins::utils

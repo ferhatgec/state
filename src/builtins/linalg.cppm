@@ -44,24 +44,107 @@ namespace {
 
 export namespace state::builtins::linalg {
 
-[[nodiscard]] auto matrix_create_fn(ArgsMap const& args) -> RuntimeValue {
-  if(!args.contains("rows") || !args.contains("cols")) {
-    throw std::runtime_error("matrix error: 'rows' and 'cols' are required.");
+[[nodiscard]] auto matrix_fn(ArgsMap const& args) -> RuntimeValue {
+  auto const has_input = args.contains("input");
+  auto const has_dims = args.contains("rows") && args.contains("cols");
+
+  // matrix() as a cast function.
+  if(has_input && !has_dims) {
+    auto const& val = args.at("input");
+
+    if(std::holds_alternative<MatrixType>(val))
+      return val;
+
+    // array -> nx1 column matrix
+    if(auto const* arr_ptr = std::get_if<ArrayType>(&val)) {
+      auto const& vec = (*arr_ptr)->get_vec();
+      auto const rows = static_cast<long>(vec.size());
+      auto mat = std::make_shared<Eigen::MatrixXd>(rows, 1);
+      for(auto i{0UZ}; i < rows; ++i) {
+        if(auto const* num = std::get_if<NumericType>(&vec[i]))
+          (*mat)(i, 0) = *num;
+        else
+          throw std::runtime_error(
+            "matrix error: Array must contain only numeric values."
+          );
+      }
+      return RuntimeValue{mat};
+    }
+
+    // dataframe -> nxm matrix
+    if(auto const* df_ptr = std::get_if<DataFrameType>(&val)) {
+      auto const df = *df_ptr;
+      auto const rows = static_cast<long>(df->get_row_count());
+      auto const cols = static_cast<long>(df->get_col_count());
+      auto mat = std::make_shared<Eigen::MatrixXd>(rows, cols);
+      auto const& col_names = df->get_col_names();
+
+      for(auto c{0UZ}; c < cols; ++c) {
+        auto const& column_data = df->get_column(col_names[c]);
+        for(auto r{0UZ}; r < rows; ++r) {
+          if(auto const* num = std::get_if<NumericType>(&column_data[r]))
+            (*mat)(r, c) = *num;
+          else
+            throw std::runtime_error(
+              std::format(
+                "matrix error: DataFrame non-numeric value in '{}'.",
+                col_names[c]
+              )
+            );
+        }
+      }
+      return RuntimeValue{mat};
+    }
+
+    throw std::runtime_error(
+      "matrix error: input must be numeric array or dataframe to cast."
+    );
   }
+
+  // matrix create or reshape
+  if(!has_dims) {
+    throw std::runtime_error(
+      "matrix error: 'rows' and 'cols' are required if not casting."
+    );
+  }
+
   auto const rows = static_cast<long>(std::get<NumericType>(args.at("rows")));
   auto const cols = static_cast<long>(std::get<NumericType>(args.at("cols")));
+  auto mat = std::make_shared<Eigen::MatrixXd>(rows, cols);
 
-  auto val{0.0};
+  // array -> matrix (reshape)
+  if(has_input) {
+    if(auto const* arr_ptr = std::get_if<ArrayType>(&args.at("input"))) {
+      auto const& vec = (*arr_ptr)->get_vec();
+      if(vec.size() != static_cast<size_t>(rows * cols)) {
+        throw std::runtime_error(
+          "matrix error: array size does not match rows * cols."
+        );
+      }
+      auto idx{0UZ};
+      for(auto c{0UZ}; c < cols; ++c) {
+        for(auto r{0UZ}; r < rows; ++r) {
+          if(auto const* num = std::get_if<NumericType>(&vec[idx++]))
+            (*mat)(r, c) = *num;
+          else
+            throw std::runtime_error("matrix error: Array must be numeric.");
+        }
+      }
+      return RuntimeValue{mat};
+    }
+    throw std::runtime_error(
+      "matrix error: input must be an array for reshaping."
+    );
+  }
+  // matrix creation. defaults to NumericType{0.0}
+  NumericType val_init{0.0};
   if(
     args.contains("value") &&
     std::holds_alternative<NumericType>(args.at("value"))
   ) {
-    val = std::get<NumericType>(args.at("value"));
+    val_init = std::get<NumericType>(args.at("value"));
   }
-
-  auto mat = std::make_shared<Eigen::MatrixXd>(
-    Eigen::MatrixXd::Constant(rows, cols, val)
-  );
+  mat->setConstant(val_init);
   return RuntimeValue{mat};
 }
 

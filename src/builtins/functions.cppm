@@ -44,7 +44,7 @@ enum class BuiltinFunctions : std::uint16_t {
   Transpose, Inverse, Trace, Matmul, Solve, Eigen, Svd, Lm, NRow, NCol, Submatrix,
 
   // builtins/utils.cppm
-  Copy, Get, Set, Len, TypeOf, Seq, ForEach, Map,
+  Copy, Get, Set, Len, TypeOf, Seq, ForEach, Map, Filter, Collect,
 };
 
 constexpr auto builtin_func_kws = std::to_array<std::string_view>({
@@ -83,7 +83,7 @@ constexpr auto builtin_func_kws = std::to_array<std::string_view>({
   "transpose", "inverse", "trace", "matmul", "solve", "eigen", "svd", "lm", "nrow", "ncol", "submatrix",
 
   // builtins/utils.cppm
-  "copy", "get", "set", "len", "type_of", "seq", "for_each", "map",
+  "copy", "get", "set", "len", "type_of", "seq", "for_each", "map", "filter", "collect",
 });
 // clang-format on
 
