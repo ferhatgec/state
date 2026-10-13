@@ -568,31 +568,62 @@ export namespace state::builtins::stats {
   return RuntimeValue{zeta(*target)};
 }
 
-// TODO: in-place as an option.
 [[nodiscard]] auto drop_na_fn(ArgsMap const& args) -> RuntimeValue {
   if(!args.contains("input"))
     throw std::runtime_error("drop_na error: 'input' is required.");
+
   auto const& input_val = args.at("input");
 
-  if(auto const* arr_ptr = std::get_if<ArrayType>(&input_val)) {
-    auto res = std::make_shared<Array>();
-    for(auto const& val : (*arr_ptr)->get_vec()) {
-      if(!std::holds_alternative<NaType>(val)) {
-        res->push(val);
-      }
+  bool inplace{false};
+  if(args.contains("inplace")) {
+    if(auto const* b = std::get_if<BooleanType>(&args.at("inplace"))) {
+      inplace = *b;
+    } else {
+      throw std::runtime_error("drop_na error: 'inplace' must be boolean.");
     }
-    return RuntimeValue{res};
+  }
+
+  // how="any"
+  bool drop_if_any{true};
+
+  if(args.contains("how")) {
+    if(auto const* s = std::get_if<StringType>(&args.at("how"))) {
+      if(*s == "any") {
+        drop_if_any = true;
+      } else if(*s == "all") {
+        drop_if_any = false;
+      } else {
+        throw std::runtime_error(
+          "drop_na error: 'how' must be 'any' or 'all'."
+        );
+      }
+    } else {
+      throw std::runtime_error("drop_na error: 'how' must be a string.");
+    }
+  }
+
+  if(auto const* arr_ptr = std::get_if<ArrayType>(&input_val)) {
+    if(inplace) {
+      (*arr_ptr)->drop_na_inplace();
+      return RuntimeValue{*arr_ptr};
+    }
+    return RuntimeValue{(*arr_ptr)->drop_na_copy()};
   }
   if(auto const* df_ptr = std::get_if<DataFrameType>(&input_val)) {
-    return RuntimeValue{(*df_ptr)->drop_na()};
+    if(inplace) {
+      (*df_ptr)->drop_na_inplace(drop_if_any);
+      return RuntimeValue{*df_ptr};
+    }
+    return RuntimeValue{(*df_ptr)->drop_na_copy(drop_if_any)};
   }
+
   throw std::runtime_error(
     "drop_na error: 'input' must be an array or dataframe."
   );
 }
 
 [[nodiscard]] auto mean_fn(ArgsMap const& args) -> RuntimeValue {
-  bool has_na {false};
+  bool has_na{false};
   auto const vec = get_numeric_array(args, "mean", has_na);
   if(has_na && vec.empty())
     return NaType{};
@@ -627,7 +658,8 @@ export namespace state::builtins::stats {
   if(vec.size() < 2)
     return RuntimeValue{NaType{}};
 
-  NumericType const mean = std::accumulate(vec.begin(), vec.end(), 0.0) / vec.size();
+  NumericType const mean =
+    std::accumulate(vec.begin(), vec.end(), 0.0) / vec.size();
   NumericType const sq_sum = std::accumulate(
     vec.begin(), vec.end(), 0.0, [mean](double acc, double val) {
       return acc + (val - mean) * (val - mean);

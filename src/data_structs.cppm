@@ -211,21 +211,71 @@ class DataFrame {
 
   auto print() const -> void { std::println("{}", to_string()); }
 
-  // TODO: in-place as an option.
-  [[nodiscard]] auto drop_na() const -> std::shared_ptr<DataFrame> {
+  auto drop_na_inplace(bool drop_if_any = true) -> void {
+    if(data_->column_names.empty())
+      return;
+
+    auto write_idx{0UZ};
+    auto const col_count = data_->column_names.size();
+
+    for(auto read_idx{0UZ}; read_idx < data_->row_count; ++read_idx) {
+      auto na_count{0UZ};
+
+      for(auto const& name : data_->column_names) {
+        if(std::holds_alternative<NaType>(data_->columns.at(name)[read_idx])) {
+          na_count++;
+          // if one na() found and how == "any" -> stop and delete the line.
+          if(drop_if_any)
+            break;
+        }
+      }
+      bool keep_row{true};
+      if(drop_if_any && na_count > 0)
+        keep_row = false;
+      if(!drop_if_any && na_count == col_count)
+        keep_row = false;
+
+      if(keep_row) {
+        if(write_idx != read_idx) {
+          for(auto const& name : data_->column_names) {
+            data_->columns.at(name)[write_idx] =
+              std::move(data_->columns.at(name)[read_idx]);
+          }
+        }
+        write_idx++;
+      }
+    }
+    for(auto const& name : data_->column_names) {
+      data_->columns.at(name).resize(write_idx);
+    }
+    data_->row_count = write_idx;
+  }
+
+  [[nodiscard]] auto drop_na_copy(bool drop_if_any = true) const
+    -> std::shared_ptr<DataFrame> {
     auto new_data = std::make_shared<Storage>();
     new_data->column_names = data_->column_names;
     for(auto const& name : data_->column_names)
       new_data->columns[name] = {};
 
+    auto const col_count = data_->column_names.size();
+
     for(auto i{0UZ}; i < data_->row_count; ++i) {
-      bool keep_row{true};
+      auto na_count{0UZ};
       for(auto const& name : data_->column_names) {
         if(std::holds_alternative<NaType>(data_->columns.at(name)[i])) {
-          keep_row = false;
-          break;
+          na_count++;
+          if(drop_if_any)
+            break;
         }
       }
+
+      bool keep_row{true};
+      if(drop_if_any && na_count > 0)
+        keep_row = false;
+      if(!drop_if_any && na_count == col_count && col_count > 0)
+        keep_row = false;
+
       if(keep_row) {
         for(auto const& name : data_->column_names)
           new_data->columns.at(name).push_back(data_->columns.at(name)[i]);
@@ -335,6 +385,23 @@ class Array {
   }
 
   auto print() const -> void { std::println("{}", to_string()); }
+
+  auto drop_na_inplace() -> void {
+    auto it = std::ranges::remove_if(elements_, [](RuntimeValue const& val) {
+                return std::holds_alternative<NaType>(val);
+              }).begin();
+    elements_.erase(it, elements_.end());
+  }
+
+  [[nodiscard]] auto drop_na_copy() const -> std::shared_ptr<Array> {
+    auto res = std::make_shared<Array>();
+    for(auto const& e : elements_) {
+      if(!std::holds_alternative<NaType>(e)) {
+        res->push(e);
+      }
+    }
+    return res;
+  }
 };
 
 [[nodiscard]] auto to_string(RuntimeValue const& val) -> std::string {

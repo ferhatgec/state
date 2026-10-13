@@ -273,7 +273,8 @@ class Registry {
     // zeta(input: numeric|na) @ numeric|na
     register_fn(builtin_kws(Zeta), stats::zeta_fn);
 
-    // drop_na(input: array|dataframe) @ array|dataframe
+    // drop_na(input: array|dataframe, inplace: bool = false, how: string =
+    // "any") @ array|dataframe
     register_fn(builtin_kws(DropNa), stats::drop_na_fn);
     // mean(input: array, na_rm: bool = false) @ numeric|na
     register_fn(builtin_kws(Mean), stats::mean_fn);
