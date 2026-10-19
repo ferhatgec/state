@@ -305,12 +305,17 @@ class Interpreter {
   }
 
   [[nodiscard]] auto evaluate_impl(VariableExpr const& expr) -> RuntimeValue {
-    // return function ptr if any built-in function with that name is available
-    auto const it = registry_.find(expr.name);
-    if(it != registry_.end()) {
-      return LambdaType{it->second};
+    try {
+      return globals_->get(expr.name);
+    } catch(std::runtime_error const&) {
+      auto const it = registry_.find(expr.name);
+      if(it != registry_.end()) {
+        return LambdaType{it->second};
+      }
+      throw std::runtime_error(
+        std::format("undefined variable or function: {}", expr.name)
+      );
     }
-    return globals_->get(expr.name);
   }
 
   [[nodiscard]] auto evaluate_impl(std::unique_ptr<BinaryExpr> const& expr)

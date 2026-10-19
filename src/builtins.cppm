@@ -14,6 +14,7 @@ export import :check;
 export import :linalg;
 export import :stats;
 export import :utils;
+export import :io;
 
 using namespace state::runtime_value;
 using namespace state::builtins;
@@ -335,6 +336,12 @@ class Registry {
     register_fn(builtin_kws(Filter), utils::filter_fn);
     // collect(input: dataframe) @ dataframe
     register_fn(builtin_kws(Collect), utils::collect_fn);
+    // select(input: dataframe, cols: string|array, inplace: bool = false) @
+    // dataframe
+    register_fn(builtin_kws(Select), utils::select_fn);
+
+    // read_csv(file: string) @ dataframe
+    register_fn(builtin_kws(ReadCsv), io::read_csv_fn);
 
     // get(input: array, indices: numeric|array) @ any|array
     // get(input: dict, keys: string|array) @ any|array

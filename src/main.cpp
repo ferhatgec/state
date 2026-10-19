@@ -12,6 +12,7 @@ import pretty_printer;
 import unparser;
 import state;
 import interpreter;
+import ccssvv;
 
 #ifdef _WIN32
 #  include <windows.h>
@@ -43,6 +44,11 @@ auto main([[maybe_unused]] int argc, [[maybe_unused]] char* argv[]) -> int {
 #ifdef _WIN32
   SetConsoleOutputCP(CP_UTF8);
 #endif
+
+  using namespace ccssvv;
+  std::println(
+    "AVX2 supported: {}", DefaultScanner::scanner_type() == ScannerType::AVX2
+  );
 
   std::string_view code = R"(
     func FuncTest(input: any-(string|numeric), age: numeric) @ na {

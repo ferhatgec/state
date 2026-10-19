@@ -32,7 +32,6 @@ FetchContent_Declare(
   GIT_TAG bc3b39870ecb690a623a3f49149a358b95c5781d # https://gitlab.com/libeigen/eigen/-/tags/5.0.1
   GIT_SHALLOW TRUE
 )
-
 FetchContent_Declare(
   boost_math
   GIT_REPOSITORY https://github.com/boostorg/math
@@ -40,18 +39,32 @@ FetchContent_Declare(
   GIT_TAG f12be767c04d9499aaa6f88b22d5f1b464c1c27a # https://github.com/boostorg/math/releases/tag/boost-1.92.0
   GIT_SHALLOW TRUE
 )
-FetchContent_MakeAvailable(eigen boost_math)
+FetchContent_Declare(
+  ccssvv
+  GIT_REPOSITORY https://github.com/ferhatgec/ccssvv
+  GIT_TAG origin/main
+  SOURCE_DIR ${CMAKE_CURRENT_SOURCE_DIR}/libs/ccssvv
+  GIT_SHALLOW TRUE
+)
+FetchContent_MakeAvailable(eigen boost_math ccssvv)
 
 add_executable(state src/main.cpp)
-target_link_libraries(state PRIVATE Eigen3::Eigen Boost::math)
+target_link_libraries(state PRIVATE Eigen3::Eigen Boost::math ccssvv::ccssvv)
 target_include_directories(state PRIVATE ${boost_math_SOURCE_DIR}/include)
 target_compile_definitions(state PRIVATE BOOST_MATH_STANDALONE)
+
+if(MSVC)
+  target_compile_options(state PRIVATE /arch:AVX2 /EHsc /Zc:preprocessor /bigobj)
+elseif(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
+  target_compile_options(state PRIVATE -O3 -march=native -mavx2)
+endif()
 
 target_sources(
   state PUBLIC FILE_SET CXX_MODULES FILES
   src/builtins/cast.cppm
   src/builtins/check.cppm
   src/builtins/functions.cppm
+  src/builtins/io.cppm
   src/builtins/linalg.cppm
   src/builtins/math.cppm
   src/builtins/stats.cppm
@@ -70,7 +83,3 @@ target_sources(
   src/types.cppm
   src/unparser.cppm
 )
-
-if(MSVC)
-  target_compile_options(state PRIVATE /bigobj)
-endif()

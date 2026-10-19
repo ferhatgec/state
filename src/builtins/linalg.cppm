@@ -272,14 +272,14 @@ export namespace state::builtins::linalg {
   Eigen::MatrixXd residuals = (*y_ptr) - y_hat;
 
   // R^2 and adj R^2
-  double ss_res = residuals.squaredNorm();
-  double y_mean = y_ptr->mean();
-  double ss_tot = (y_ptr->array() - y_mean).square().sum();
+  double const ss_res = residuals.squaredNorm();
+  double const y_mean = y_ptr->mean();
+  double const ss_tot = (y_ptr->array() - y_mean).square().sum();
   double r_squared = (ss_tot > 0) ? (1.0 - (ss_res / ss_tot)) : 1.0;
   double adj_r_squared = 1.0 - ((1.0 - r_squared) * (n - 1) / (n - k));
 
   Eigen::MatrixXd xt_x_inv = (x.transpose() * x).inverse();
-  double s_squared = ss_res / (n - k);
+  double const s_squared = ss_res / (n - k);
   Eigen::MatrixXd se_beta = (s_squared * xt_x_inv).diagonal().cwiseSqrt();
 
   auto result = std::make_shared<state::data_structs::Dict>();

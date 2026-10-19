@@ -64,17 +64,44 @@ class DataFrame {
     return std::make_shared<DataFrame>(data_, new_filters);
   }
 
-  [[nodiscard]] auto select_columns(std::vector<std::string> const& cols) const
+  [[nodiscard]] auto select_copy(std::vector<std::string> const& cols) const
     -> std::shared_ptr<DataFrame> {
     auto new_data = std::make_shared<Storage>();
     new_data->row_count = data_->row_count;
+
     for(auto const& c : cols) {
-      if(!data_->columns.contains(c))
-        throw std::runtime_error(std::format("column '{}' not found", c));
+      if(!has_column(c)) {
+        throw std::runtime_error(
+          std::format("select error: column '{}' not found", c)
+        );
+      }
       new_data->column_names.push_back(c);
       new_data->columns[c] = data_->columns[c];
     }
     return std::make_shared<DataFrame>(new_data, lazy_filters_);
+  }
+
+  auto select_inplace(std::vector<std::string> const& cols) -> void {
+    std::unordered_set const columns_to_keep(cols.begin(), cols.end());
+
+    for(auto const& c : cols) {
+      if(!has_column(c)) {
+        throw std::runtime_error(
+          std::format("select error: column '{}' not found", c)
+        );
+      }
+    }
+    for(
+      auto it = data_->column_names.begin(); it != data_->column_names.end();
+    ) {
+      if(!columns_to_keep.contains(*it)) {
+        data_->columns.erase(*it);
+        it = data_->column_names.erase(it);
+      } else {
+        ++it;
+      }
+    }
+    data_->column_names = cols;
   }
 
   [[nodiscard]] auto mean(std::string_view col_name) const -> NumericType {

@@ -98,7 +98,7 @@ export namespace state::builtins::utils {
           for(auto const& v : (*multi_col)->get_vec()) {
             c_names.push_back(std::get<StringType>(v));
           }
-          return RuntimeValue{input_ptr->select_columns(c_names)};
+          return RuntimeValue{input_ptr->select_copy(c_names)};
         }
         throw std::runtime_error(
           "get error: 'cols' must be string or array of strings."
@@ -524,5 +524,59 @@ export namespace state::builtins::utils {
     return RuntimeValue{(*df)->collect()};
   }
   throw std::runtime_error("collect error: 'input' must be a dataframe.");
+}
+
+[[nodiscard]] auto select_fn(ArgsMap const& args) -> RuntimeValue {
+  if(!args.contains("input"))
+    throw std::runtime_error("select error: 'input' is required.");
+
+  if(!args.contains("cols"))
+    throw std::runtime_error(
+      "select error: 'cols' (array of strings or a single string) is required."
+    );
+
+  auto const& input_val = args.at("input");
+  auto const* df_ptr = std::get_if<DataFrameType>(&input_val);
+
+  if(!df_ptr) {
+    throw std::runtime_error("select error: 'input' must be a dataframe.");
+  }
+
+  auto inplace{false};
+  if(args.contains("inplace")) {
+    if(auto const* b = std::get_if<BooleanType>(&args.at("inplace"))) {
+      inplace = *b;
+    } else {
+      throw std::runtime_error("select error: 'inplace' must be boolean.");
+    }
+  }
+
+  std::vector<std::string> target_cols;
+  auto const& cols_val = args.at("cols");
+
+  if(auto const* s = std::get_if<StringType>(&cols_val)) {
+    target_cols.push_back(*s);
+  } else if(auto const* arr = std::get_if<ArrayType>(&cols_val)) {
+    for(auto const& item : (*arr)->get_vec()) {
+      if(auto const* str = std::get_if<StringType>(&item)) {
+        target_cols.push_back(*str);
+      } else {
+        throw std::runtime_error(
+          "select error: array 'cols' must contain only strings."
+        );
+      }
+    }
+  } else {
+    throw std::runtime_error(
+      "select error: 'cols' must be a string or array of strings."
+    );
+  }
+
+  if(inplace) {
+    (*df_ptr)->select_inplace(target_cols);
+    return RuntimeValue{*df_ptr};
+  }
+
+  return RuntimeValue{(*df_ptr)->select_copy(target_cols)}; // new copy
 }
 } // namespace state::builtins::utils
