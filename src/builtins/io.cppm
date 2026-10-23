@@ -13,16 +13,16 @@ using namespace state::data_structs;
 
 export namespace state::builtins::io {
 
-[[nodiscard]] auto read_csv_fn(ArgsMap const& args) -> RuntimeValue {
-  if(!args.contains("file")) {
-    throw std::runtime_error("read_csv error: 'file' path is required.");
-  }
-  auto const filepath = std::get<StringType>(args.at("file"));
+[[nodiscard]] auto read_csv_fn(ArgsMap const& args) -> Expected<RuntimeValue> {
+  auto filepath_res = get_req_typed<StringType>(args, "file");
+  if(!filepath_res)
+    return std::unexpected(std::move(filepath_res.error()));
+  auto const& filepath = **filepath_res;
 
   auto table_res = ccssvv::open_table(std::filesystem::path(filepath));
   if(!table_res.has_value()) {
-    throw std::runtime_error(
-      std::format("read_csv error: Failed to open/parse '{}'.", filepath)
+    return make_error(
+      ErrorCode::IoError, "failed to open/parse CSV file '{}'.", filepath
     );
   }
 
@@ -35,7 +35,7 @@ export namespace state::builtins::io {
     headers.emplace_back(field.unescape_into(scratch));
   }
   if(headers.empty()) {
-    return RuntimeValue{df};
+    return RuntimeValue{std::move(df)};
   }
 
   std::vector<std::vector<RuntimeValue>> columns_data(headers.size());
@@ -51,38 +51,45 @@ export namespace state::builtins::io {
       auto const field_opt = row.field(col_idx);
 
       if(!field_opt.has_value()) {
-        columns_data[col_idx].push_back(NaType{});
+        columns_data[col_idx].emplace_back(NaType{});
         continue;
       }
-      auto cell_str = std::string{field_opt->unescape_into(scratch)};
 
-      cell_str.erase(0, cell_str.find_first_not_of(" \r\n\t"));
-      cell_str.erase(cell_str.find_last_not_of(" \r\n\t") + 1);
+      std::string_view cell_sv = field_opt->unescape_into(scratch);
 
-      if(cell_str.empty() || cell_str == "NA" || cell_str == "na") {
-        columns_data[col_idx].push_back(NaType{});
+      // zero-allocation trim on string_view
+      auto const first = cell_sv.find_first_not_of(" \r\n\t");
+      if(first == std::string_view::npos) {
+        columns_data[col_idx].emplace_back(NaType{});
+        continue;
+      }
+      auto const last = cell_sv.find_last_not_of(" \r\n\t");
+      cell_sv = cell_sv.substr(first, last - first + 1);
+
+      if(cell_sv == "NA" || cell_sv == "na") {
+        columns_data[col_idx].emplace_back(NaType{});
       } else {
-        try {
-          std::size_t pos{};
-          // TODO: use std::from_chars.
-          auto val = std::stod(cell_str, &pos);
-          if(pos == cell_str.length()) {
-            columns_data[col_idx].push_back(val);
-          } else {
-            columns_data[col_idx].push_back(StringType{cell_str});
-          }
-        } catch(...) {
-          columns_data[col_idx].push_back(StringType{cell_str});
+        double val{};
+        auto const [ptr, ec] = std::from_chars(
+          cell_sv.data(), cell_sv.data() + cell_sv.size(), val
+        );
+        if(ec == std::errc{} && ptr == cell_sv.data() + cell_sv.size()) {
+          columns_data[col_idx].emplace_back(val);
+        } else {
+          // allocate std::string ONLY when the cell is genuinely a string
+          columns_data[col_idx].emplace_back(StringType{cell_sv});
         }
       }
     }
   }
 
   for(auto i{0UZ}; i < headers.size(); ++i) {
-    df->add_column(headers[i], std::move(columns_data[i]));
+    if(auto res = df->add_column(headers[i], std::move(columns_data[i])); !res) {
+      return std::unexpected(std::move(res.error()));
+    }
   }
 
-  return RuntimeValue{df};
+  return RuntimeValue{std::move(df)};
 }
 
 } // namespace state::builtins::io

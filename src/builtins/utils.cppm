@@ -13,24 +13,24 @@ using namespace state::data_structs;
 
 export namespace state::builtins::utils {
 
-[[nodiscard]] auto get_fn(ArgsMap const& args) -> RuntimeValue {
-  if(!args.contains("input"))
-    throw std::runtime_error("get error: 'input' is required.");
-  auto const& input_val = args.at("input");
+[[nodiscard]] auto get_fn(ArgsMap const& args) -> Expected<RuntimeValue> {
+  auto const input_res = get_req_arg(args, "input");
+  if(!input_res)
+    return std::unexpected(std::move(input_res.error()));
 
   return std::visit(
-    [&args](auto&& input_ptr) -> RuntimeValue {
+    [&args](auto&& input_ptr) -> Expected<RuntimeValue> {
       using T = std::decay_t<decltype(input_ptr)>;
 
       if constexpr(std::is_same_v<T, ArrayType>) {
-        if(!args.contains("indices"))
-          throw std::runtime_error("get error: 'indices' required for array.");
-        auto const& idx_val = args.at("indices");
+        auto const idx_res = get_req_arg(args, "indices");
+        if(!idx_res)
+          return std::unexpected(std::move(idx_res.error()));
+        auto const& idx_val = **idx_res;
 
         if(auto const* single_idx = std::get_if<NumericType>(&idx_val)) {
           return input_ptr->get(static_cast<std::size_t>(*single_idx));
         }
-
         if(auto const* multi_idx = std::get_if<ArrayType>(&idx_val)) {
           auto res = std::make_shared<Array>();
           for(auto const& v : (*multi_idx)->get_vec()) {
@@ -39,17 +39,18 @@ export namespace state::builtins::utils {
             else
               res->push(NaType{});
           }
-          return RuntimeValue{res};
+          return RuntimeValue{std::move(res)};
         }
-        throw std::runtime_error(
-          "get error: 'indices' must be numeric or array."
+        return make_error(
+          ErrorCode::InvalidArgumentType, "'indices' must be numeric or array."
         );
       }
 
       if constexpr(std::is_same_v<T, DictType>) {
-        if(!args.contains("keys"))
-          throw std::runtime_error("get error: 'keys' required for dict.");
-        auto const& keys_val = args.at("keys");
+        auto const keys_res = get_req_arg(args, "keys");
+        if(!keys_res)
+          return std::unexpected(std::move(keys_res.error()));
+        auto const& keys_val = **keys_res;
 
         if(auto const* single_key = std::get_if<StringType>(&keys_val)) {
           return input_ptr->get(*single_key);
@@ -62,53 +63,74 @@ export namespace state::builtins::utils {
             else
               res->push(NaType{});
           }
-          return RuntimeValue{res};
+          return RuntimeValue{std::move(res)};
         }
-        throw std::runtime_error("get error: 'keys' must be string or array.");
+        return make_error(
+          ErrorCode::InvalidArgumentType, "'keys' must be string or array."
+        );
       }
 
       if constexpr(std::is_same_v<T, MatrixType>) {
-        if(!args.contains("r") || !args.contains("c"))
-          throw std::runtime_error(
-            "get error: 'r' and 'c' required for matrix."
-          );
-        long r = static_cast<long>(std::get<NumericType>(args.at("r")));
-        long c = static_cast<long>(std::get<NumericType>(args.at("c")));
+        auto const r_res = get_req_typed<NumericType>(args, "r");
+        if(!r_res) return std::unexpected(std::move(r_res.error()));
+        auto const c_res = get_req_typed<NumericType>(args, "c");
+        if(!c_res) return std::unexpected(std::move(c_res.error()));
+
+        auto const r = static_cast<Eigen::Index>(**r_res);
+        auto const c = static_cast<Eigen::Index>(**c_res);
 
         if(r < 0 || r >= input_ptr->rows() || c < 0 || c >= input_ptr->cols()) {
-          throw std::runtime_error("get error: matrix index out of bounds.");
+          return make_error(
+            ErrorCode::OutOfBounds, "matrix index ({}, {}) out of bounds.", r, c
+          );
         }
         return RuntimeValue{static_cast<NumericType>((*input_ptr)(r, c))};
       }
 
       if constexpr(std::is_same_v<T, DataFrameType>) {
-        if(!args.contains("cols"))
-          throw std::runtime_error("get error: 'cols' required for dataframe.");
-        auto const& cols_val = args.at("cols");
+        auto const cols_res = get_req_arg(args, "cols");
+        if(!cols_res)
+          return std::unexpected(std::move(cols_res.error()));
+        auto const& cols_val = **cols_res;
 
         if(auto const* single_col = std::get_if<StringType>(&cols_val)) {
-          auto vec = input_ptr->get_column(*single_col);
+          auto vec_res = input_ptr->get_column(*single_col);
+          if(!vec_res)
+            return std::unexpected(std::move(vec_res.error()));
+
           auto arr = std::make_shared<Array>();
-          for(auto const& v : vec)
+          for(auto const& v : vec_res.value())
             arr->push(v);
-          return RuntimeValue{arr};
+          return RuntimeValue{std::move(arr)};
         }
         if(auto const* multi_col = std::get_if<ArrayType>(&cols_val)) {
           std::vector<StringType> c_names;
+          c_names.reserve((*multi_col)->get_vec().size());
           for(auto const& v : (*multi_col)->get_vec()) {
-            c_names.push_back(std::get<StringType>(v));
+            if(auto const* s = std::get_if<StringType>(&v))
+              c_names.push_back(*s);
+            else
+              return make_error(
+                ErrorCode::InvalidArgumentType,
+                "array 'cols' must contain only strings."
+              );
           }
-          return RuntimeValue{input_ptr->select_copy(c_names)};
+          auto select_copy_res = input_ptr->select_copy(c_names);
+          if(!select_copy_res)
+            return std::unexpected(std::move(select_copy_res.error()));
+          return RuntimeValue{std::move(select_copy_res.value())};
         }
-        throw std::runtime_error(
-          "get error: 'cols' must be string or array of strings."
+        return make_error(
+          ErrorCode::InvalidArgumentType,
+          "'cols' must be string or array of strings."
         );
       }
 
       if constexpr(std::is_same_v<T, StringType>) {
-        if(!args.contains("indices"))
-          throw std::runtime_error("get error: 'indices' required for string.");
-        auto const& idx_val = args.at("indices");
+        auto const idx_res = get_req_arg(args, "indices");
+        if(!idx_res)
+          return std::unexpected(std::move(idx_res.error()));
+        auto const& idx_val = **idx_res;
 
         if(auto const* single_idx = std::get_if<NumericType>(&idx_val)) {
           auto const i = static_cast<std::size_t>(*single_idx);
@@ -125,10 +147,10 @@ export namespace state::builtins::utils {
                 res += input_ptr[i];
             }
           }
-          return RuntimeValue{StringType{res}};
+          return RuntimeValue{std::move(res)};
         }
-        throw std::runtime_error(
-          "get error: 'indices' must be numeric or array."
+        return make_error(
+          ErrorCode::InvalidArgumentType, "'indices' must be numeric or array."
         );
       }
 
@@ -136,9 +158,10 @@ export namespace state::builtins::utils {
         std::is_same_v<T, NumericType> || std::is_same_v<T, BooleanType> ||
         std::is_same_v<T, NaType>
       ) {
-        if(!args.contains("indices"))
-          throw std::runtime_error("get error: 'indices' required.");
-        auto const& idx_val = args.at("indices");
+        auto const idx_res = get_req_arg(args, "indices");
+        if(!idx_res)
+          return std::unexpected(std::move(idx_res.error()));
+        auto const& idx_val = **idx_res;
 
         auto check_idx = [&](std::size_t i) -> RuntimeValue {
           if constexpr(std::is_same_v<T, NaType>)
@@ -158,38 +181,42 @@ export namespace state::builtins::utils {
             else
               res->push(NaType{});
           }
-          return RuntimeValue{res};
+          return RuntimeValue{std::move(res)};
         }
-        throw std::runtime_error(
-          "get error: 'indices' must be numeric or array."
+        return make_error(
+          ErrorCode::InvalidArgumentType, "'indices' must be numeric or array."
         );
       }
 
       return RuntimeValue{NaType{}};
     },
-    input_val
+    **input_res
   );
 }
 
-[[nodiscard]] auto set_fn(ArgsMap const& args) -> RuntimeValue {
-  if(!args.contains("input"))
-    throw std::runtime_error("set error: 'input' is required.");
-  auto const& input_val = args.at("input");
+[[nodiscard]] auto set_fn(ArgsMap const& args) -> Expected<RuntimeValue> {
+  auto const input_res = get_req_arg(args, "input");
+  if(!input_res)
+    return std::unexpected(std::move(input_res.error()));
 
-  auto const val_key =
-    args.contains("to") ? "to" : (args.contains("value") ? "value" : "");
-  if(std::string_view{val_key}.empty())
-    throw std::runtime_error("set error: 'to' or 'value' is required.");
-  auto const& to_val = args.at(val_key);
+  auto const to_it =
+    args.contains("to") ? args.find("to") : args.find("value");
+  if(to_it == args.end()) {
+    return make_error(
+      ErrorCode::MissingArgument, "'to' or 'value' argument is required."
+    );
+  }
+  auto const& to_val = to_it->second;
 
   return std::visit(
-    [&args, &to_val](auto&& input_ptr) -> RuntimeValue {
+    [&args, &to_val](auto&& input_ptr) -> Expected<RuntimeValue> {
       using T = std::decay_t<decltype(input_ptr)>;
 
       if constexpr(std::is_same_v<T, ArrayType>) {
-        if(!args.contains("indices"))
-          throw std::runtime_error("set error: 'indices' required.");
-        auto const& idx_val = args.at("indices");
+        auto const idx_res = get_req_arg(args, "indices");
+        if(!idx_res)
+          return std::unexpected(std::move(idx_res.error()));
+        auto const& idx_val = **idx_res;
 
         if(auto const* single_idx = std::get_if<NumericType>(&idx_val)) {
           input_ptr->set(static_cast<std::size_t>(*single_idx), to_val);
@@ -202,18 +229,25 @@ export namespace state::builtins::utils {
                 input_ptr->set(static_cast<std::size_t>(*n), to_vec[i]);
               }
             }
-          } else
-            throw std::runtime_error(
-              "set error: 'to' must be array if 'indices' is array."
+          } else {
+            return make_error(
+              ErrorCode::InvalidArgumentType,
+              "'to' must be an array if 'indices' is an array."
             );
+          }
+        } else {
+          return make_error(
+            ErrorCode::InvalidArgumentType, "'indices' must be numeric or array."
+          );
         }
         return RuntimeValue{input_ptr};
       }
 
       if constexpr(std::is_same_v<T, DictType>) {
-        if(!args.contains("keys"))
-          throw std::runtime_error("set error: 'keys' required.");
-        auto const& keys_val = args.at("keys");
+        auto const keys_res = get_req_arg(args, "keys");
+        if(!keys_res)
+          return std::unexpected(std::move(keys_res.error()));
+        auto const& keys_val = **keys_res;
 
         if(auto const* single_key = std::get_if<StringType>(&keys_val)) {
           input_ptr->set(*single_key, to_val);
@@ -226,59 +260,83 @@ export namespace state::builtins::utils {
                 input_ptr->set(*k, to_vec[i]);
               }
             }
-          } else
-            throw std::runtime_error(
-              "set error: 'to' must be array if 'keys' is array."
-            );
-        }
-        return RuntimeValue{input_ptr};
-      }
-
-      if constexpr(std::is_same_v<T, MatrixType>) {
-        auto const r = static_cast<long>(std::get<NumericType>(args.at("r")));
-        auto const c = static_cast<long>(std::get<NumericType>(args.at("c")));
-        if(r < 0 || r >= input_ptr->rows() || c < 0 || c >= input_ptr->cols()) {
-          throw std::runtime_error("set error: matrix index out of bounds.");
-        }
-        (*input_ptr)(r, c) = std::get<NumericType>(to_val);
-        return RuntimeValue{input_ptr};
-      }
-
-      if constexpr(std::is_same_v<T, DataFrameType>) {
-        if(!args.contains("cols"))
-          throw std::runtime_error("set error: 'cols' required for dataframe.");
-        auto const& cols_val = args.at("cols");
-
-        if(auto const* single_col = std::get_if<StringType>(&cols_val)) {
-          if(auto const* arr_to = std::get_if<ArrayType>(&to_val)) {
-            input_ptr->add_column(*single_col, (*arr_to)->get_vec());
           } else {
-            throw std::runtime_error(
-              "set error: 'to' must be an array when setting a dataframe "
-              "column."
+            return make_error(
+              ErrorCode::InvalidArgumentType,
+              "'to' must be an array if 'keys' is an array."
             );
           }
         } else {
-          throw std::runtime_error(
-            "set error: multi-column set is not implemented yet. Use single "
-            "string for 'cols'."
+          return make_error(
+            ErrorCode::InvalidArgumentType, "'keys' must be string or array."
           );
         }
         return RuntimeValue{input_ptr};
       }
 
+      if constexpr(std::is_same_v<T, MatrixType>) {
+        auto const r_res = get_req_typed<NumericType>(args, "r");
+        if(!r_res) return std::unexpected(std::move(r_res.error()));
+        auto const c_res = get_req_typed<NumericType>(args, "c");
+        if(!c_res) return std::unexpected(std::move(c_res.error()));
+
+        auto const* num_to = std::get_if<NumericType>(&to_val);
+        if(!num_to) {
+          return make_error(
+            ErrorCode::InvalidArgumentType,
+            "matrix element value must be numeric."
+          );
+        }
+
+        auto const r = static_cast<Eigen::Index>(**r_res);
+        auto const c = static_cast<Eigen::Index>(**c_res);
+        if(r < 0 || r >= input_ptr->rows() || c < 0 || c >= input_ptr->cols()) {
+          return make_error(
+            ErrorCode::OutOfBounds, "matrix index ({}, {}) out of bounds.", r, c
+          );
+        }
+        (*input_ptr)(r, c) = *num_to;
+        return RuntimeValue{input_ptr};
+      }
+
+      if constexpr(std::is_same_v<T, DataFrameType>) {
+        auto const cols_res = get_req_arg(args, "cols");
+        if(!cols_res)
+          return std::unexpected(std::move(cols_res.error()));
+        auto const& cols_val = **cols_res;
+
+        if(auto const* single_col = std::get_if<StringType>(&cols_val)) {
+          if(auto const* arr_to = std::get_if<ArrayType>(&to_val)) {
+            if(auto res = input_ptr->add_column(*single_col, (*arr_to)->get_vec());
+               !res) {
+              return std::unexpected(std::move(res.error()));
+            }
+            return RuntimeValue{input_ptr};
+          }
+          return make_error(
+            ErrorCode::InvalidArgumentType,
+            "'to' must be an array when setting a dataframe column."
+          );
+        }
+        return make_error(
+          ErrorCode::InvalidArgumentType,
+          "multi-column set is not implemented yet; use a single string for 'cols'."
+        );
+      }
+
       if constexpr(std::is_same_v<T, StringType>) {
-        if(!args.contains("indices"))
-          throw std::runtime_error("set error: 'indices' required.");
+        auto const idx_res = get_req_arg(args, "indices");
+        if(!idx_res)
+          return std::unexpected(std::move(idx_res.error()));
+
         StringType s_copy = input_ptr;
-        auto const& idx_val = args.at("indices");
+        auto const& idx_val = **idx_res;
 
         if(auto const* single_idx = std::get_if<NumericType>(&idx_val)) {
           auto const i = static_cast<std::size_t>(*single_idx);
-          if(i < s_copy.size() && std::holds_alternative<StringType>(to_val)) {
-            auto to_str = std::get<StringType>(to_val);
-            if(!to_str.empty())
-              s_copy[i] = to_str[0];
+          if(auto const* to_str = std::get_if<StringType>(&to_val)) {
+            if(i < s_copy.size() && !to_str->empty())
+              s_copy[i] = (*to_str)[0];
           }
         } else if(auto const* multi_idx = std::get_if<ArrayType>(&idx_val)) {
           if(auto const* multi_to = std::get_if<ArrayType>(&to_val)) {
@@ -297,21 +355,22 @@ export namespace state::builtins::utils {
             }
           }
         }
-        return RuntimeValue{StringType{s_copy}};
+        return RuntimeValue{std::move(s_copy)};
       }
 
       if constexpr(
         std::is_same_v<T, NumericType> || std::is_same_v<T, BooleanType> ||
         std::is_same_v<T, NaType>
       ) {
-        if(!args.contains("indices"))
-          throw std::runtime_error("set error: 'indices' required.");
+        auto const idx_res = get_req_arg(args, "indices");
+        if(!idx_res)
+          return std::unexpected(std::move(idx_res.error()));
 
         auto arr = std::make_shared<Array>();
         if constexpr(!std::is_same_v<T, NaType>)
           arr->push(RuntimeValue{input_ptr});
 
-        auto const& idx_val = args.at("indices");
+        auto const& idx_val = **idx_res;
 
         if(auto const* single_idx = std::get_if<NumericType>(&idx_val)) {
           arr->set(static_cast<std::size_t>(*single_idx), to_val);
@@ -326,42 +385,43 @@ export namespace state::builtins::utils {
             }
           }
         }
-        return RuntimeValue{arr};
+        return RuntimeValue{std::move(arr)};
       }
 
       return RuntimeValue{NaType{}};
     },
-    input_val
+    **input_res
   );
 }
 
-[[nodiscard]] auto copy_fn(ArgsMap const& args) -> RuntimeValue {
-  if(!args.contains("input"))
-    throw std::runtime_error("copy error: 'input' is required.");
-
-  return std::visit(
-    [](auto&& arg) -> RuntimeValue {
-      using T = std::decay_t<decltype(arg)>;
-      if constexpr(std::is_same_v<T, MatrixType>)
-        return RuntimeValue{std::make_shared<Eigen::MatrixXd>(*arg)};
-      else if constexpr(
-        std::is_same_v<T, DataFrameType> || std::is_same_v<T, DictType> ||
-        std::is_same_v<T, ArrayType>
-      ) {
-        return RuntimeValue{arg->clone()};
-      } else
-        return RuntimeValue{arg};
-    },
-    args.at("input")
-  );
+[[nodiscard]] auto copy_fn(ArgsMap const& args) -> Expected<RuntimeValue> {
+  return get_req_arg(args, "input").transform([](RuntimeValue const* val) {
+    return std::visit(
+      [](auto&& arg) -> RuntimeValue {
+        using T = std::decay_t<decltype(arg)>;
+        if constexpr(std::is_same_v<T, MatrixType>)
+          return RuntimeValue{std::make_shared<Eigen::MatrixXd>(*arg)};
+        else if constexpr(
+          std::is_same_v<T, DataFrameType> || std::is_same_v<T, DictType> ||
+          std::is_same_v<T, ArrayType>
+        ) {
+          return RuntimeValue{arg->clone()};
+        } else {
+          return RuntimeValue{arg};
+        }
+      },
+      *val
+    );
+  });
 }
 
-[[nodiscard]] auto len_fn(ArgsMap const& args) -> RuntimeValue {
-  if(!args.contains("input"))
-    throw std::runtime_error("len error: 'input' is required.");
+[[nodiscard]] auto len_fn(ArgsMap const& args) -> Expected<RuntimeValue> {
+  auto const input_res = get_req_arg(args, "input");
+  if(!input_res)
+    return std::unexpected(std::move(input_res.error()));
 
   return std::visit(
-    [](auto&& arg) -> RuntimeValue {
+    [](auto&& arg) -> Expected<RuntimeValue> {
       using T = std::decay_t<decltype(arg)>;
       if constexpr(std::is_same_v<T, ArrayType>) {
         return RuntimeValue{static_cast<NumericType>(arg->get_vec().size())};
@@ -369,214 +429,185 @@ export namespace state::builtins::utils {
         return RuntimeValue{static_cast<NumericType>(arg.length())};
       } else if constexpr(std::is_same_v<T, MatrixType>) {
         return RuntimeValue{static_cast<NumericType>(arg->size())};
-      } else if constexpr(
-        std::is_same_v<T, DataFrameType> || std::is_same_v<T, DictType>
-      ) {
-        throw std::runtime_error(
-          "len error: not yet implemented for dataframe/dict."
-        );
+      } else if constexpr(std::is_same_v<T, DictType>) {
+        return RuntimeValue{static_cast<NumericType>(arg->size())};
+      } else if constexpr(std::is_same_v<T, DataFrameType>) {
+        return RuntimeValue{static_cast<NumericType>(arg->get_row_count())};
       } else {
         return RuntimeValue{1.0};
       }
     },
-    args.at("input")
+    **input_res
   );
 }
 
-[[nodiscard]] auto type_of_fn(ArgsMap const& args) -> RuntimeValue {
-  if(!args.contains("input"))
-    throw std::runtime_error("type_of error: 'input' is required.");
-
-  StringType const type_name = std::visit(
-    [](auto&& arg) -> StringType {
-      using T = std::decay_t<decltype(arg)>;
-      if constexpr(std::is_same_v<T, NaType>)
-        return "na";
-      else if constexpr(std::is_same_v<T, NumericType>)
-        return "numeric";
-      else if constexpr(std::is_same_v<T, StringType>)
-        return "string";
-      else if constexpr(std::is_same_v<T, BooleanType>)
-        return "bool";
-      else if constexpr(std::is_same_v<T, DataFrameType>)
-        return "dataframe";
-      else if constexpr(std::is_same_v<T, DictType>)
-        return "dict";
-      else if constexpr(std::is_same_v<T, ArrayType>)
-        return "array";
-      else if constexpr(std::is_same_v<T, MatrixType>)
-        return "matrix";
-      else if constexpr(std::is_same_v<T, LambdaType>)
-        return "func";
-      else
-        return "unknown";
-    },
-    args.at("input")
-  );
-  return RuntimeValue{type_name};
+[[nodiscard]] auto type_of_fn(ArgsMap const& args) -> Expected<RuntimeValue> {
+  return get_req_arg(args, "input").transform([](RuntimeValue const* val) {
+    StringType const type_name = std::visit(
+      [](auto&& arg) -> StringType {
+        using T = std::decay_t<decltype(arg)>;
+        return StringType{type_name_of<T>()};
+      },
+      *val
+    );
+    return RuntimeValue{type_name};
+  });
 }
 
-[[nodiscard]] auto seq_fn(ArgsMap const& args) -> RuntimeValue {
-  if(!args.contains("start") || !args.contains("end")) {
-    throw std::runtime_error("seq error: 'start' and 'end' are required.");
-  }
-  NumericType const start = std::get<NumericType>(args.at("start"));
-  NumericType const end = std::get<NumericType>(args.at("end"));
+[[nodiscard]] auto seq_fn(ArgsMap const& args) -> Expected<RuntimeValue> {
+  auto const start_res = get_req_typed<NumericType>(args, "start");
+  if(!start_res) return std::unexpected(std::move(start_res.error()));
+  auto const end_res = get_req_typed<NumericType>(args, "end");
+  if(!end_res) return std::unexpected(std::move(end_res.error()));
 
-  NumericType step{1.0};
-  if(args.contains("step")) {
-    step = std::get<NumericType>(args.at("step"));
-    if(step == 0.0)
-      throw std::runtime_error("seq error: 'step' cannot be zero.");
-  } else if(start > end) {
-    step = -1.0;
+  NumericType const start = **start_res;
+  NumericType const end = **end_res;
+
+  NumericType const default_step = (start > end) ? -1.0 : 1.0;
+  auto const step_res = get_opt_typed<NumericType>(args, "step", default_step);
+  if(!step_res)
+    return std::unexpected(std::move(step_res.error()));
+
+  NumericType const step = *step_res;
+  if(step == 0.0) {
+    return make_error(ErrorCode::InvalidArgumentValue, "'step' cannot be zero.");
   }
 
   auto arr = std::make_shared<Array>();
-
-  if(step > 0) {
+  if(step > 0.0) {
     for(NumericType i{start}; i <= end; i += step)
       arr->push(RuntimeValue{i});
   } else {
     for(NumericType i{start}; i >= end; i += step)
       arr->push(RuntimeValue{i});
   }
-
-  return RuntimeValue{arr};
+  return RuntimeValue{std::move(arr)};
 }
 
-[[nodiscard]] auto for_each_fn(ArgsMap const& args) -> RuntimeValue {
-  if(!args.contains("input") || !args.contains("fn")) {
-    throw std::runtime_error(
-      "for_each error: 'input' (array) and 'fn' (func) are required."
-    );
-  }
+[[nodiscard]] auto for_each_fn(ArgsMap const& args) -> Expected<RuntimeValue> {
+  auto const arr_res = get_req_typed<ArrayType>(args, "input");
+  if(!arr_res) return std::unexpected(std::move(arr_res.error()));
+  auto const fn_res = get_req_typed<LambdaType>(args, "fn");
+  if(!fn_res) return std::unexpected(std::move(fn_res.error()));
 
-  auto const arr_ptr = std::get<ArrayType>(args.at("input"));
-  auto const fn_ptr = std::get<LambdaType>(args.at("fn"));
+  auto const& arr_ptr = **arr_res;
+  auto const& fn_ptr = **fn_res;
 
   for(auto const& item : arr_ptr->get_vec()) {
-    RuntimeValue res = fn_ptr->call({{"input", item}});
+    auto res = fn_ptr->call({{"input", item}});
+    if(!res)
+      return std::unexpected(std::move(res.error()));
 
-    if(!std::holds_alternative<NaType>(res)) {
-      throw std::runtime_error(
-        "for_each error: the provided function MUST return 'na()'."
+    if(!std::holds_alternative<NaType>(*res)) {
+      return make_error(
+        ErrorCode::TypeMismatch,
+        "for_each callback function must return 'na'."
       );
     }
   }
   return RuntimeValue{NaType{}};
 }
 
-[[nodiscard]] auto map_fn(ArgsMap const& args) -> RuntimeValue {
-  if(!args.contains("input") || !args.contains("fn")) {
-    throw std::runtime_error(
-      "map error: 'input' (array) and 'fn' (func) are required."
-    );
-  }
+[[nodiscard]] auto map_fn(ArgsMap const& args) -> Expected<RuntimeValue> {
+  auto const arr_res = get_req_typed<ArrayType>(args, "input");
+  if(!arr_res) return std::unexpected(std::move(arr_res.error()));
+  auto const fn_res = get_req_typed<LambdaType>(args, "fn");
+  if(!fn_res) return std::unexpected(std::move(fn_res.error()));
 
-  auto const arr_ptr = std::get<ArrayType>(args.at("input"));
-  auto const fn_ptr = std::get<LambdaType>(args.at("fn"));
-  auto const& vec = arr_ptr->get_vec();
+  auto const& vec = (**arr_res)->get_vec();
+  auto const& fn_ptr = **fn_res;
 
   auto result_arr = std::make_shared<Array>();
   if(vec.empty())
-    return RuntimeValue{result_arr};
+    return RuntimeValue{std::move(result_arr)};
 
-  RuntimeValue first_res = fn_ptr->call({{"input", vec[0]}});
-  auto expected_type_index = first_res.index();
-  result_arr->push(std::move(first_res));
+  auto first_res = fn_ptr->call({{"input", vec[0]}});
+  if(!first_res)
+    return std::unexpected(std::move(first_res.error()));
+
+  auto const expected_type_index = first_res->index();
+  result_arr->push(std::move(*first_res));
 
   for(auto i{1UZ}; i < vec.size(); ++i) {
-    RuntimeValue res = fn_ptr->call({{"input", vec[i]}});
+    auto res = fn_ptr->call({{"input", vec[i]}});
+    if(!res)
+      return std::unexpected(std::move(res.error()));
 
-    if(res.index() != expected_type_index) {
-      throw std::runtime_error(
-        "map error: mapped function must return strictly consistent types for "
-        "all elements."
+    if(res->index() != expected_type_index) {
+      return make_error(
+        ErrorCode::TypeMismatch,
+        "mapped function must return strictly consistent types for all elements."
       );
     }
-    result_arr->push(std::move(res));
+    result_arr->push(std::move(*res));
   }
 
-  return RuntimeValue{result_arr};
+  return RuntimeValue{std::move(result_arr)};
 }
 
-[[nodiscard]] auto filter_fn(ArgsMap const& args) -> RuntimeValue {
-  if(!args.contains("input") || !args.contains("fn"))
-    throw std::runtime_error(
-      "filter error: 'input' (dataframe) and 'fn' (func) required."
-    );
+[[nodiscard]] auto filter_fn(ArgsMap const& args) -> Expected<RuntimeValue> {
+  auto const df_res = get_req_typed<DataFrameType>(args, "input");
+  if(!df_res) return std::unexpected(std::move(df_res.error()));
+  auto const fn_res = get_req_typed<LambdaType>(args, "fn");
+  if(!fn_res) return std::unexpected(std::move(fn_res.error()));
 
-  auto const& input_val = args.at("input");
-  if(auto const* df = std::get_if<DataFrameType>(&input_val)) {
-    auto const fn = std::get<LambdaType>(args.at("fn"));
-    return RuntimeValue{(*df)->lazy_filter(fn)};
-  }
-  throw std::runtime_error("filter error: 'input' must be a dataframe.");
+  return RuntimeValue{(**df_res)->lazy_filter(**fn_res)};
 }
 
-[[nodiscard]] auto collect_fn(ArgsMap const& args) -> RuntimeValue {
-  if(!args.contains("input"))
-    throw std::runtime_error("collect error: 'input' required.");
+[[nodiscard]] auto collect_fn(ArgsMap const& args) -> Expected<RuntimeValue> {
+  auto const df_res = get_req_typed<DataFrameType>(args, "input");
+  if(!df_res) return std::unexpected(std::move(df_res.error()));
 
-  auto const& input_val = args.at("input");
-  if(auto const* df = std::get_if<DataFrameType>(&input_val)) {
-    return RuntimeValue{(*df)->collect()};
-  }
-  throw std::runtime_error("collect error: 'input' must be a dataframe.");
+  return (**df_res)->collect().transform([](std::shared_ptr<DataFrame> df) {
+    return RuntimeValue{std::move(df)};
+  });
 }
 
-[[nodiscard]] auto select_fn(ArgsMap const& args) -> RuntimeValue {
-  if(!args.contains("input"))
-    throw std::runtime_error("select error: 'input' is required.");
+[[nodiscard]] auto select_fn(ArgsMap const& args) -> Expected<RuntimeValue> {
+  auto const df_res = get_req_typed<DataFrameType>(args, "input");
+  if(!df_res) return std::unexpected(std::move(df_res.error()));
+  auto const cols_res = get_req_arg(args, "cols");
+  if(!cols_res) return std::unexpected(std::move(cols_res.error()));
+  auto const inplace_res = get_opt_typed<BooleanType>(args, "inplace", false);
+  if(!inplace_res) return std::unexpected(std::move(inplace_res.error()));
 
-  if(!args.contains("cols"))
-    throw std::runtime_error(
-      "select error: 'cols' (array of strings or a single string) is required."
-    );
-
-  auto const& input_val = args.at("input");
-  auto const* df_ptr = std::get_if<DataFrameType>(&input_val);
-
-  if(!df_ptr) {
-    throw std::runtime_error("select error: 'input' must be a dataframe.");
-  }
-
-  auto inplace{false};
-  if(args.contains("inplace")) {
-    if(auto const* b = std::get_if<BooleanType>(&args.at("inplace"))) {
-      inplace = *b;
-    } else {
-      throw std::runtime_error("select error: 'inplace' must be boolean.");
-    }
-  }
+  auto const& df_ptr = **df_res;
+  auto const& cols_val = **cols_res;
+  bool const inplace = *inplace_res;
 
   std::vector<std::string> target_cols;
-  auto const& cols_val = args.at("cols");
-
   if(auto const* s = std::get_if<StringType>(&cols_val)) {
     target_cols.push_back(*s);
   } else if(auto const* arr = std::get_if<ArrayType>(&cols_val)) {
+    target_cols.reserve((*arr)->get_vec().size());
     for(auto const& item : (*arr)->get_vec()) {
       if(auto const* str = std::get_if<StringType>(&item)) {
         target_cols.push_back(*str);
       } else {
-        throw std::runtime_error(
-          "select error: array 'cols' must contain only strings."
+        return make_error(
+          ErrorCode::InvalidArgumentType,
+          "array 'cols' must contain only strings."
         );
       }
     }
   } else {
-    throw std::runtime_error(
-      "select error: 'cols' must be a string or array of strings."
+    return make_error(
+      ErrorCode::InvalidArgumentType,
+      "'cols' must be a string or array of strings."
     );
   }
 
   if(inplace) {
-    (*df_ptr)->select_inplace(target_cols);
-    return RuntimeValue{*df_ptr};
+    if(auto ret_val = df_ptr->select_inplace(target_cols); !ret_val) {
+      return std::unexpected(std::move(ret_val.error()));
+    }
+    return RuntimeValue{df_ptr};
   }
 
-  return RuntimeValue{(*df_ptr)->select_copy(target_cols)}; // new copy
+  auto ret_val = df_ptr->select_copy(target_cols);
+  if(!ret_val) {
+    return std::unexpected(std::move(ret_val.error()));
+  }
+  return RuntimeValue{std::move(ret_val.value())};
 }
 } // namespace state::builtins::utils

@@ -11,111 +11,78 @@ import builtins;
 
 using namespace state::parser;
 
-// TODO: instead of throwing exceptions at first error
-//       collect them inside an info POD struct and return it from
-//       auto validate(std::vector<Decl> const& ast)
-//        -> std::expected<void, std::vector<SemanticError>>.
 export namespace state::validator {
+struct SemanticError {
+  std::string message;
+};
+
 class SemanticValidator {
   std::unordered_set<std::string_view> declared_states_;
   std::unordered_map<std::string_view, std::size_t> declared_funcs_;
   std::unordered_set<std::string_view> declared_pipelines_;
+  std::vector<SemanticError> errors_;
 
-  // traversal context
   bool inside_state_{false};
 
  public:
   // flush() then use same SemanticValidator instance for different AST.
-  auto flush() -> void {
+  auto flush() noexcept -> void {
     declared_states_.clear();
     declared_funcs_.clear();
     declared_pipelines_.clear();
+    errors_.clear();
     inside_state_ = false;
   }
 
-  auto validate(std::vector<Decl> const& ast) -> void {
+  [[nodiscard]] auto validate(std::vector<Decl> const& ast)
+    -> std::expected<void, std::span<SemanticError const>> {
+    errors_.clear();
+
     for(auto const& decl : ast) {
-      if(std::holds_alternative<StateDecl>(decl)) {
-        auto name = std::get<StateDecl>(decl).name;
-        check_contains(
-          declared_states_, name, "state named '{}' has already declared!", name
-        );
-        declared_states_.insert(name);
-      }
-
-      if(std::holds_alternative<FuncDecl>(decl)) {
-        auto const& fn_decl = std::get<FuncDecl>(decl);
-        auto name = fn_decl.name;
-        auto const param_size = fn_decl.lambda.params.size();
-        check_contains(
-          declared_funcs_,
-          name,
-          "function named '{}' has already declared!",
-          name
-        );
-        declared_funcs_.emplace(name, param_size);
-      }
-
-      if(std::holds_alternative<PipelineDecl>(decl)) {
-        auto name = std::get<PipelineDecl>(decl).name;
-        check_contains(
-          declared_pipelines_,
-          name,
-          "pipeline named '{}' has already declared!",
-          name
-        );
-        declared_pipelines_.insert(name);
+      if(auto const* st = std::get_if<StateDecl>(&decl)) {
+        if(!declared_states_.insert(st->name).second) {
+          record_error("state named '{}' has already been declared.", st->name);
+        }
+      } else if(auto const* fn = std::get_if<FuncDecl>(&decl)) {
+        if(!declared_funcs_.emplace(fn->name, fn->lambda.params.size()).second) {
+          record_error("function named '{}' has already been declared.", fn->name);
+        }
+      } else if(auto const* pipe = std::get_if<PipelineDecl>(&decl)) {
+        if(!declared_pipelines_.insert(pipe->name).second) {
+          record_error("pipeline named '{}' has already been declared.", pipe->name);
+        }
       }
     }
 
-    if(declared_pipelines_.empty())
-      throw std::runtime_error(
-        "semantic error: program must contain at least one pipeline."
-      );
+    if(declared_pipelines_.empty()) {
+      record_error("program must contain at least one pipeline.");
+    }
 
-    for(auto const& decl : ast)
-      std::visit([this](auto&& d) -> auto { validate_decl(d); }, decl);
+    for(auto const& decl : ast) {
+      std::visit([this](auto&& d) -> void { validate_decl(d); }, decl);
+    }
+
+    if(!errors_.empty()) {
+      return std::unexpected(std::span<SemanticError const>{errors_});
+    }
+    return {};
   }
 
  private:
-  template <typename T, typename... Args>
-  static auto check_contains(
-    std::unordered_set<T> const& uo_set,
-    T const& look,
-    std::format_string<Args...> if_error,
-    Args&&... format_args
-  ) -> void {
-    if(uo_set.contains(look)) {
-      throw std::runtime_error(
-        std::format(if_error, std::forward<Args>(format_args)...)
-      );
-    }
-  }
-
-  template <typename T, typename U, typename... Args>
-  static auto check_contains(
-    std::unordered_map<T, U> const& uo_set,
-    T const& look,
-    std::format_string<Args...> if_error,
-    Args&&... format_args
-  ) -> void {
-    if(uo_set.contains(look)) {
-      throw std::runtime_error(
-        std::format(if_error, std::forward<Args>(format_args)...)
-      );
-    }
+  template <typename... Args>
+  auto record_error(std::format_string<Args...> fmt, Args&&... args) -> void {
+    errors_.push_back(SemanticError{
+      .message = std::format(fmt, std::forward<Args>(args)...),
+    });
   }
 
   auto validate_decl(StateDecl const& state) -> void {
-    if(state.lambda.params.empty())
-      throw std::runtime_error(
-        std::format("state '{}' must have at least one argument.", state.name)
-      );
-
-    if(state.lambda.return_type_mask == std::to_underlying(TypeFlag::Na))
-      throw std::runtime_error(
-        std::format("state '{}' cannot return 'na'.", state.name)
-      );
+    if(state.lambda.params.empty()) {
+      record_error("state '{}' must have at least one argument.", state.name);
+    }
+    if(state.lambda.return_type_mask == std::to_underlying(TypeFlag::Na)) {
+      record_error("state '{}' cannot return 'na'.", state.name);
+    }
 
     inside_state_ = true;
     for(auto const& stmt : state.lambda.body)
@@ -129,14 +96,14 @@ class SemanticValidator {
       validate_stmt(*stmt);
   }
 
-  auto validate_decl(PipelineDecl const& pipeline) const -> void {
+  auto validate_decl(PipelineDecl const& pipeline) -> void {
     for(auto const& trans : pipeline.transitions) {
       for(auto const& call : trans.function_chain) {
         if(call != "Return" && !declared_states_.contains(call)) {
-          throw std::runtime_error(
-            std::format(
-              "pipeline calls '{}', but pipelines can only call states.", call
-            )
+          record_error(
+            "pipeline '{}' calls '{}', but pipelines can only call states.",
+            pipeline.name,
+            call
           );
         }
       }
@@ -163,7 +130,6 @@ class SemanticValidator {
     std::visit([this](auto&& e) -> void { validate_expr_impl(e); }, expr);
   }
 
-  // base types. nothing to validate here.
   auto validate_expr_impl(std::monostate const&) -> void {}
   auto validate_expr_impl(LiteralExpr const&) -> void {}
   auto validate_expr_impl(VariableExpr const&) -> void {}
@@ -184,44 +150,28 @@ class SemanticValidator {
 
   auto validate_expr_impl(std::unique_ptr<CallExpr> const& expr) -> void {
     if(declared_states_.contains(expr->function_name)) {
-      throw std::runtime_error(
-        std::format(
-          "cannot call state '{}' from inside a function/state.",
-          expr->function_name
-        )
+      record_error(
+        "cannot call state '{}' from inside a function/state.",
+        expr->function_name
       );
-    }
-
-    if(
-      std::ranges::contains(
+    } else if(
+      !std::ranges::contains(
         builtin_functions::builtin_func_kws, expr->function_name
       )
     ) {
-      for(auto const& [name, value] : expr->arguments)
-        validate_expr(value);
-      return;
-    }
-
-    auto it = declared_funcs_.find(expr->function_name);
-
-    if(it == declared_funcs_.end()) {
-      throw std::runtime_error(
-        std::format(
-          "there is no such function named '{}', yet calling it is impossible.",
-          expr->function_name
-        )
-      );
-    }
-    if(expr->arguments.size() != it->second) {
-      throw std::runtime_error(
-        std::format(
-          "function named '{}' expects {} arguments but {} given.",
+      auto const it = declared_funcs_.find(expr->function_name);
+      if(it == declared_funcs_.end()) {
+        record_error("undefined function '{}'.", expr->function_name);
+      } else if(expr->arguments.size() != it->second) {
+        record_error(
+          "function '{}' expects {} arguments, but {} given.",
           expr->function_name,
           it->second,
           expr->arguments.size()
-        )
-      );
+        );
+      }
     }
+
     for(auto const& [name, value] : expr->arguments)
       validate_expr(value);
   }

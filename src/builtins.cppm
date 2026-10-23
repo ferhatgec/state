@@ -20,25 +20,41 @@ using namespace state::runtime_value;
 using namespace state::builtins;
 
 export namespace state::builtins {
-using BuiltinFnPtr = RuntimeValue (*)(ArgsMap const&);
+using FallibleFnPtr   = Expected<RuntimeValue> (*)(ArgsMap const& args);
+using InfallibleFnPtr = RuntimeValue (*)(ArgsMap const& args);
 
+template <typename T>
+concept IsInOrFalliblePtr =
+  std::is_same_v<FallibleFnPtr, std::decay_t<T>> ||
+  std::is_same_v<InfallibleFnPtr, std::decay_t<T>>;
+
+template <typename Fn>
+  requires IsInOrFalliblePtr<Fn>
 struct BuiltinFunction : Callable {
   // builtin_functions::builtin_func_kws is guaranteed to be alive during
   // runtime
   std::string_view func_name;
-  BuiltinFnPtr func_impl;
+  Fn func_impl;
 
-  BuiltinFunction(std::string_view n, BuiltinFnPtr f)
+  BuiltinFunction(std::string_view n, Fn f) noexcept
       : func_name{n}, func_impl{f} {}
 
-  [[nodiscard]] auto call(ArgsMap const& args) -> RuntimeValue override {
-    return func_impl(args);
+  [[nodiscard]] auto call(ArgsMap const& args)
+    -> Expected<RuntimeValue> override {
+    if constexpr(std::is_same_v<Fn, InfallibleFnPtr>) {
+      return Expected<RuntimeValue>{std::in_place, func_impl(args)};
+    } else {
+      return func_impl(args);
+    }
   }
 
   [[nodiscard]] auto name() const -> std::string_view override {
     return func_name;
   }
 };
+
+BuiltinFunction(std::string_view, FallibleFnPtr) -> BuiltinFunction<FallibleFnPtr>;
+BuiltinFunction(std::string_view, InfallibleFnPtr) -> BuiltinFunction<InfallibleFnPtr>;
 
 class Registry {
   // clang-format off
@@ -49,8 +65,10 @@ class Registry {
     std::equal_to<>
   > registry_;
   // clang-format on
-  auto register_fn(std::string_view name, BuiltinFnPtr fn_ptr) -> void {
-    registry_[name] = std::make_shared<BuiltinFunction>(name, fn_ptr);
+  template <typename Fn>
+    requires IsInOrFalliblePtr<Fn>
+  auto register_fn(std::string_view name, Fn fn_ptr) -> void {
+    registry_[name] = std::make_shared<BuiltinFunction<Fn>>(name, fn_ptr);
   }
 
  public:
@@ -360,80 +378,88 @@ class Registry {
     register_fn(builtin_kws(Set), utils::set_fn);
 
     // if_else(condition: bool, true_fn: func, false_fn: func) @ any
-    registry_[builtin_kws(IfElse)] = std::make_shared<BuiltinFunction>(
-      builtin_kws(IfElse), [](ArgsMap const& args) {
-        if(auto condition = std::get<BooleanType>(args.at("condition")))
-          return std::get<std::shared_ptr<Callable>>(args.at("true_fn"))
-            ->call({});
+    register_fn(
+      builtin_kws(IfElse),
+      +[](ArgsMap const& args) -> Expected<RuntimeValue> {
+        auto const cond_res = get_req_typed<BooleanType>(args, "condition");
+        if(!cond_res) return std::unexpected(std::move(cond_res.error()));
+        auto const true_res = get_req_typed<LambdaType>(args, "true_fn");
+        if(!true_res) return std::unexpected(std::move(true_res.error()));
+        auto const false_res = get_req_typed<LambdaType>(args, "false_fn");
+        if(!false_res) return std::unexpected(std::move(false_res.error()));
 
-        return std::get<std::shared_ptr<Callable>>(args.at("false_fn"))
-          ->call({});
+        return (**cond_res) ? (**true_res)->call({}) : (**false_res)->call({});
       }
     );
 
     // print(input: any, formats: array) @ na
-    registry_[builtin_kws(Print)] = std::make_shared<
-      BuiltinFunction>(builtin_kws(Print), [](ArgsMap const& args) {
-      if(!args.contains("input"))
-        return RuntimeValue{};
+    register_fn(
+      builtin_kws(Print),
+      +[](ArgsMap const& args) -> Expected<RuntimeValue> {
+        auto const input_it = args.find("input");
+        if(input_it == args.end())
+          return RuntimeValue{NaType{}};
 
-      auto const& val = args.at("input");
+        auto const& val = input_it->second;
 
-      auto unescape = [](std::string_view s) {
-        std::string res;
-        res.reserve(s.length());
-        auto out = std::back_inserter(res);
-
-        for(auto i = 0UZ; i < s.length(); ++i) {
-          if(s[i] == '\\' && i + 1 < s.length()) {
-            if(s[i + 1] == 'n') {
-              *out++ = '\n';
-              i++;
-              continue;
+        auto unescape = [](std::string_view s) {
+          std::string res;
+          res.reserve(s.length());
+          for(auto i = 0UZ; i < s.length(); ++i) {
+            if(s[i] == '\\' && i + 1 < s.length()) {
+              if(s[i + 1] == 'n') {
+                res.push_back('\n');
+                ++i;
+                continue;
+              }
+              if(s[i + 1] == 't') {
+                res.push_back('\t');
+                ++i;
+                continue;
+              }
             }
-            if(s[i + 1] == 't') {
-              *out++ = '\t';
-              i++;
-              continue;
+            res.push_back(s[i]);
+          }
+          return res;
+        };
+
+        if(auto const* str_val = std::get_if<StringType>(&val)) {
+          if(auto const fmt_it = args.find("formats"); fmt_it != args.end()) {
+            auto const* formats_arr = std::get_if<ArrayType>(&fmt_it->second);
+            if(!formats_arr) {
+              return make_error(
+                ErrorCode::InvalidArgumentType,
+                "argument 'formats' in print() must be an array."
+              );
             }
-          }
-          *out++ = s[i];
-        }
-        return res;
-      };
-      // formatted print, now uses pre-reserving output string estimate
-      // to reduce overhead of runtime allocations.
-      if(std::holds_alternative<StringType>(val) && args.contains("formats")) {
-        auto const fmt_str = unescape(std::get<StringType>(val));
-        auto const formats_arr = std::get<ArrayType>(args.at("formats"));
+            auto const fmt_str = unescape(*str_val);
+            auto const& vec = (*formats_arr)->get_vec();
 
-        std::string result;
-        result.reserve(fmt_str.length() + (formats_arr->get_vec().size() * 10));
-        auto out = std::back_inserter(result);
+            // formatted print, now uses pre-reserving output string estimate
+            // to reduce overhead of runtime allocations.
+            std::string result;
+            result.reserve(fmt_str.length() + (vec.size() * 10));
+            auto out = std::back_inserter(result);
 
-        auto arr_idx{0UZ};
-        for(auto i = 0UZ; i < fmt_str.length(); ++i) {
-          if(fmt_str[i] == '%' && arr_idx < formats_arr->get_vec().size()) {
-            std::format_to(
-              out,
-              "{}",
-              data_structs::to_string(formats_arr->get_vec()[arr_idx++])
-            );
-          } else {
-            *out++ = fmt_str[i];
+            auto arr_idx{0UZ};
+            for(char const ch : fmt_str) {
+              if(ch == '%' && arr_idx < vec.size()) {
+                std::format_to(out, "{}", data_structs::to_string(vec[arr_idx++]));
+              } else {
+                *out++ = ch;
+              }
+            }
+            std::println("{}", result);
+            return RuntimeValue{NaType{}};
           }
+          std::println("{}", unescape(*str_val));
+          return RuntimeValue{NaType{}};
         }
-        std::println("{}", result);
-        return RuntimeValue{};
-      }
-      // unformatted print
-      if(std::holds_alternative<StringType>(val)) {
-        std::println("{}", unescape(std::get<StringType>(val)));
-      } else {
+
         std::println("{}", data_structs::to_string(val));
+        return RuntimeValue{NaType{}};
       }
-      return RuntimeValue{};
-    });
+    );
   }
 
   [[nodiscard]] auto contains(std::string_view fn) const noexcept -> bool {

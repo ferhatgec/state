@@ -403,9 +403,15 @@ class Parser {
   [[nodiscard]] auto parse_prefix(Token const& token) -> Expr {
     switch(token.type) {
       case TokenType::LitNumber: {
-        // TODO: use std::from_chars with std::string_view directly
-        //       locale independent.
-        return LiteralExpr{std::stod(std::string(token.spelling))};
+        double val{};
+        auto const sv = token.spelling;
+        auto const [ptr, ec] =
+          std::from_chars(sv.data(), sv.data() + sv.size(), val);
+        if(ec != std::errc{}) {
+          error(token, "invalid numeric literal.");
+          return NaType{};
+        }
+        return LiteralExpr{val};
       }
       case TokenType::LitString: {
         std::string_view s = token.spelling;

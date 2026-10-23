@@ -26,16 +26,17 @@ auto run(std::string_view code) -> void {
   parser::Parser parser(tokenizer);
   validator::SemanticValidator sem_val{};
   auto const ast = parser.parse_program();
-  try {
-    sem_val.validate(ast);
-  } catch(std::exception const& e) {
-    std::println("statE error: {}", e.what());
+
+  if(auto val_res = sem_val.validate(ast); !val_res) {
+    for(auto const& err : val_res.error()) {
+      std::println("statE semantic error: {}", err.message);
+    }
+    return;
   }
+
   interpreter::Interpreter interpreter{};
-  try {
-    interpreter.execute(ast);
-  } catch(std::runtime_error& err) {
-    std::println("{}", err.what());
+  if(auto res = interpreter.execute(ast); !res) {
+    std::println("{}", res.error());
   }
 }
 } // namespace
@@ -76,8 +77,7 @@ auto main([[maybe_unused]] int argc, [[maybe_unused]] char* argv[]) -> int {
   validator::SemanticValidator sem_val{};
   auto const decl_vec = parser.parse_program();
 
-  // TODO: this will return std::expected<void, std::vector<SemanticError>>
-  sem_val.validate(decl_vec);
+  (void)sem_val.validate(decl_vec);
 
   // prints arguments and return type (for func and state)
   auto fn = [](parser::LambdaExpr const& lambda) -> void {
@@ -123,7 +123,7 @@ auto main([[maybe_unused]] int argc, [[maybe_unused]] char* argv[]) -> int {
     };
 
     state Test(input: string) @ dataframe {
-      FuncTest(); # it will throw here so 2nd example will not work for now.
+      FuncTest();
       FunctionTests();
     };
 
@@ -135,10 +135,10 @@ auto main([[maybe_unused]] int argc, [[maybe_unused]] char* argv[]) -> int {
     tokenizer::Tokenizer sem_val_tokenizer(sem_val_test_code);
     parser::Parser sem_val_parser(sem_val_tokenizer);
     auto const sem_val_decl_vec = sem_val_parser.parse_program();
-    try {
-      sem_val.validate(sem_val_decl_vec);
-    } catch(std::exception const& e) {
-      std::println("statE error: {}", e.what());
+    if(auto val_res = sem_val.validate(sem_val_decl_vec); !val_res) {
+      for(auto const& err : val_res.error()) {
+        std::println("statE semantic error: {}", err.message);
+      }
     }
     pretty_printer::PrettyPrinter pretty_printer{};
     pretty_printer.print(sem_val_decl_vec);
@@ -148,7 +148,7 @@ auto main([[maybe_unused]] int argc, [[maybe_unused]] char* argv[]) -> int {
   sem_val.flush();
 
   data_structs::DataFrame df;
-  df.add_column(
+  (void)df.add_column(
     "age",
     std::vector<runtime_value::RuntimeValue>{
       10.0, 20.0, 15.0, 14.0, 29.0, 31.0, state::NaType{}}
