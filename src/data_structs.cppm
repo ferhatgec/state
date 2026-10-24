@@ -45,8 +45,9 @@ class DataFrame {
     return std::make_shared<DataFrame>(*this);
   }
 
-  [[nodiscard]] auto add_column(std::string const& name, std::vector<RuntimeValue> col) const
-    -> Expected<void> {
+  [[nodiscard]] auto add_column(
+    std::string const& name, std::vector<RuntimeValue> col
+  ) const -> Expected<void> {
     if(!data_->columns.contains(name))
       data_->column_names.push_back(name);
     if(data_->row_count == 0) {
@@ -56,7 +57,10 @@ class DataFrame {
         src(),
         ErrorCode::DimensionMismatch,
         "column length mismatch for '{}'; {} to {}.",
-        name, data_->row_count, col.size());
+        name,
+        data_->row_count,
+        col.size()
+      );
     }
     data_->columns[name] = std::move(col);
     return {};
@@ -77,7 +81,12 @@ class DataFrame {
 
     for(auto const& c : cols) {
       if(!has_column(c)) {
-        return make_error(src(), ErrorCode::ColumnNotFound, "select error: column '{}' not found", c);
+        return make_error(
+          src(),
+          ErrorCode::ColumnNotFound,
+          "select error: column '{}' not found",
+          c
+        );
       }
       new_data->column_names.push_back(c);
       new_data->columns[c] = data_->columns[c];
@@ -91,7 +100,12 @@ class DataFrame {
 
     for(auto const& c : cols) {
       if(!has_column(c)) {
-        return make_error(src(), ErrorCode::ColumnNotFound, "select error: column '{}' not found", c);
+        return make_error(
+          src(),
+          ErrorCode::ColumnNotFound,
+          "select error: column '{}' not found",
+          c
+        );
       }
     }
     for(
@@ -105,12 +119,15 @@ class DataFrame {
       }
     }
     data_->column_names = cols;
-    return{};
+    return {};
   }
 
-  [[nodiscard]] auto mean(std::string_view col_name) const -> Expected<NumericType> {
+  [[nodiscard]] auto mean(std::string_view col_name) const
+    -> Expected<NumericType> {
     if(!has_column(col_name)) {
-      return make_error(src(), ErrorCode::ColumnNotFound, "column '{}' not found", col_name);
+      return make_error(
+        src(), ErrorCode::ColumnNotFound, "column '{}' not found", col_name
+      );
     }
 
     if(!has_collected()) {
@@ -118,13 +135,13 @@ class DataFrame {
         src(),
         ErrorCode::UncollectedDataFrame,
         "cannot call mean({}) on dataframe because it has not collected the "
-          "filters applied on.",
-          col_name
+        "filters applied on.",
+        col_name
       );
     }
 
     NumericType sum{0.0};
-    auto valid_count{0UZ};
+    auto valid_count = 0UZ;
 
     auto column = get_column(col_name);
 
@@ -132,7 +149,9 @@ class DataFrame {
       return make_error(
         src(),
         ErrorCode::ColumnNotFound,
-        "column not found with name {}.", col_name);
+        "column not found with name {}.",
+        col_name
+      );
     }
 
     for(auto const& val : column.value()) {
@@ -152,21 +171,21 @@ class DataFrame {
     for(auto const& name : data_->column_names)
       new_data->columns[name] = {};
 
-    for(auto i{0UZ}; i < data_->row_count; ++i) {
-      auto keep_row{true};
+    for(auto i = 0UZ; i < data_->row_count; ++i) {
+      auto keep_row = true;
       ArgsMap row_args;
       for(auto const& name : data_->column_names)
         row_args[name] = data_->columns[name][i];
 
       for(auto const& filter_fn : lazy_filters_) {
         auto const res = filter_fn->call(row_args);
-        if (!res.has_value()) {
+        if(!res.has_value()) {
           return make_error(
             src(),
             ErrorCode::NotInvocable,
             "filter lambda '{}' is not invocable!",
             filter_fn->name()
-            );
+          );
         }
         auto const* b = std::get_if<BooleanType>(&res.value());
         if(!b) {
@@ -175,7 +194,7 @@ class DataFrame {
             ErrorCode::TypeMismatch,
             "filter lambda '{}' must return a bool!",
             filter_fn->name()
-            );
+          );
         }
 
         if(!(*b)) {
@@ -201,7 +220,9 @@ class DataFrame {
     ) {
       return it->second;
     }
-    return make_error(src(), ErrorCode::ColumnNotFound, "cannot find column '{}'", col_name);
+    return make_error(
+      src(), ErrorCode::ColumnNotFound, "cannot find column '{}'", col_name
+    );
   }
 
   [[nodiscard]] auto has_collected() const noexcept -> bool {
@@ -243,7 +264,7 @@ class DataFrame {
     }
     std::format_to(out, "\n");
 
-    for(auto i{0UZ}; i < data_->row_count; ++i) {
+    for(auto i = 0UZ; i < data_->row_count; ++i) {
       std::format_to(out, "  {:<5} ", i);
       for(auto const& name : data_->column_names) {
         std::format_to(
@@ -264,11 +285,11 @@ class DataFrame {
     if(data_->column_names.empty())
       return;
 
-    auto write_idx{0UZ};
+    auto write_idx = 0UZ;
     auto const col_count = data_->column_names.size();
 
-    for(auto read_idx{0UZ}; read_idx < data_->row_count; ++read_idx) {
-      auto na_count{0UZ};
+    for(auto read_idx = 0UZ; read_idx < data_->row_count; ++read_idx) {
+      auto na_count = 0UZ;
 
       for(auto const& name : data_->column_names) {
         if(std::holds_alternative<NaType>(data_->columns.at(name)[read_idx])) {
@@ -309,8 +330,8 @@ class DataFrame {
 
     auto const col_count = data_->column_names.size();
 
-    for(auto i{0UZ}; i < data_->row_count; ++i) {
-      auto na_count{0UZ};
+    for(auto i = 0UZ; i < data_->row_count; ++i) {
+      auto na_count = 0UZ;
       for(auto const& name : data_->column_names) {
         if(std::holds_alternative<NaType>(data_->columns.at(name)[i])) {
           na_count++;
@@ -319,7 +340,7 @@ class DataFrame {
         }
       }
 
-      bool keep_row{true};
+      auto keep_row = true;
       if(drop_if_any && na_count > 0)
         keep_row = false;
       if(!drop_if_any && na_count == col_count && col_count > 0)
@@ -385,7 +406,9 @@ class Dict {
     -> Expected<std::reference_wrapper<RuntimeValue const>> {
     if(auto const it = data_.find(col_name); it != data_.end())
       return it->second;
-    return make_error(src(), ErrorCode::ColumnNotFound, "dict has no column {}!", col_name);
+    return make_error(
+      src(), ErrorCode::ColumnNotFound, "dict has no column {}!", col_name
+    );
   }
 
   auto print() const -> void { std::println("{}", to_string()); }

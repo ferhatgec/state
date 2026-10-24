@@ -32,7 +32,10 @@ export namespace state::builtins::linalg {
       auto const rows = static_cast<Eigen::Index>(vec.size());
       auto mat = std::make_shared<Eigen::MatrixXd>(rows, 1);
       for(Eigen::Index i = 0; i < rows; ++i) {
-        if(auto const* num = std::get_if<NumericType>(&vec[static_cast<std::size_t>(i)]))
+        if(
+          auto const* num =
+            std::get_if<NumericType>(&vec[static_cast<std::size_t>(i)])
+        )
           (*mat)(i, 0) = *num;
         else
           return make_error(
@@ -52,13 +55,18 @@ export namespace state::builtins::linalg {
       auto const& col_names = df->get_col_names();
 
       for(Eigen::Index c = 0; c < cols; ++c) {
-        auto const column_data_res = df->get_column(col_names[static_cast<std::size_t>(c)]);
+        auto const column_data_res =
+          df->get_column(col_names[static_cast<std::size_t>(c)]);
         if(!column_data_res)
           return std::unexpected(column_data_res.error());
 
         auto const& column_data = column_data_res.value();
         for(Eigen::Index r = 0; r < rows; ++r) {
-          if(auto const* num = std::get_if<NumericType>(&column_data[static_cast<std::size_t>(r)]))
+          if(
+            auto const* num = std::get_if<NumericType>(
+              &column_data[static_cast<std::size_t>(r)]
+            )
+          )
             (*mat)(r, c) = *num;
           else
             return make_error(
@@ -116,9 +124,9 @@ export namespace state::builtins::linalg {
           rows * cols
         );
       }
-      auto idx{0UZ};
-      for(Eigen::Index c = 0; c < cols; ++c) {
-        for(Eigen::Index r = 0; r < rows; ++r) {
+      auto idx = 0UZ;
+      for(Eigen::Index c{0}; c < cols; ++c) {
+        for(Eigen::Index r{0}; r < rows; ++r) {
           if(auto const* num = std::get_if<NumericType>(&vec[idx++]))
             (*mat)(r, c) = *num;
           else
@@ -151,15 +159,20 @@ export namespace state::builtins::linalg {
 
 [[nodiscard]] auto mat_sub_fn(ArgsMap const& args) -> Expected<RuntimeValue> {
   auto const mat_res = get_req_typed<MatrixType>(args, "input");
-  if(!mat_res) return std::unexpected(std::move(mat_res.error()));
+  if(!mat_res)
+    return std::unexpected(std::move(mat_res.error()));
   auto const r_res = get_req_typed<NumericType>(args, "r");
-  if(!r_res) return std::unexpected(std::move(r_res.error()));
+  if(!r_res)
+    return std::unexpected(std::move(r_res.error()));
   auto const c_res = get_req_typed<NumericType>(args, "c");
-  if(!c_res) return std::unexpected(std::move(c_res.error()));
+  if(!c_res)
+    return std::unexpected(std::move(c_res.error()));
   auto const rows_res = get_req_typed<NumericType>(args, "rows");
-  if(!rows_res) return std::unexpected(std::move(rows_res.error()));
+  if(!rows_res)
+    return std::unexpected(std::move(rows_res.error()));
   auto const cols_res = get_req_typed<NumericType>(args, "cols");
-  if(!cols_res) return std::unexpected(std::move(cols_res.error()));
+  if(!cols_res)
+    return std::unexpected(std::move(cols_res.error()));
 
   auto const& mat_ptr = **mat_res;
   auto const r = static_cast<Eigen::Index>(**r_res);
@@ -168,8 +181,8 @@ export namespace state::builtins::linalg {
   auto const cols = static_cast<Eigen::Index>(**cols_res);
 
   if(
-    r < 0 || c < 0 || rows < 0 || cols < 0 ||
-    r + rows > mat_ptr->rows() || c + cols > mat_ptr->cols()
+    r < 0 || c < 0 || rows < 0 || cols < 0 || r + rows > mat_ptr->rows() ||
+    c + cols > mat_ptr->cols()
   ) {
     return make_error(
       ErrorCode::OutOfBounds, "submatrix dimensions out of bounds."
@@ -183,8 +196,7 @@ export namespace state::builtins::linalg {
   return get_req_typed<MatrixType>(args, "input")
     .transform([](MatrixType const* mat_ptr) {
       return RuntimeValue{
-        std::make_shared<Eigen::MatrixXd>((*mat_ptr)->transpose())
-      };
+        std::make_shared<Eigen::MatrixXd>((*mat_ptr)->transpose())};
     });
 }
 
@@ -204,9 +216,11 @@ export namespace state::builtins::linalg {
 
 [[nodiscard]] auto matmul_fn(ArgsMap const& args) -> Expected<RuntimeValue> {
   auto const a_res = get_req_typed<MatrixType>(args, "a");
-  if(!a_res) return std::unexpected(std::move(a_res.error()));
+  if(!a_res)
+    return std::unexpected(std::move(a_res.error()));
   auto const b_res = get_req_typed<MatrixType>(args, "b");
-  if(!b_res) return std::unexpected(std::move(b_res.error()));
+  if(!b_res)
+    return std::unexpected(std::move(b_res.error()));
 
   auto const& a_ptr = **a_res;
   auto const& b_ptr = **b_res;
@@ -225,9 +239,11 @@ export namespace state::builtins::linalg {
 
 [[nodiscard]] auto solve_fn(ArgsMap const& args) -> Expected<RuntimeValue> {
   auto const a_res = get_req_typed<MatrixType>(args, "a");
-  if(!a_res) return std::unexpected(std::move(a_res.error()));
+  if(!a_res)
+    return std::unexpected(std::move(a_res.error()));
   auto const b_res = get_req_typed<MatrixType>(args, "b");
-  if(!b_res) return std::unexpected(std::move(b_res.error()));
+  if(!b_res)
+    return std::unexpected(std::move(b_res.error()));
 
   auto const& a_ptr = **a_res;
   auto const& b_ptr = **b_res;
@@ -252,7 +268,8 @@ export namespace state::builtins::linalg {
 
   if(mat_ptr->rows() != mat_ptr->cols()) {
     return make_error(
-      ErrorCode::DimensionMismatch, "matrix must be square for eigen decomposition."
+      ErrorCode::DimensionMismatch,
+      "matrix must be square for eigen decomposition."
     );
   }
 
@@ -300,11 +317,15 @@ export namespace state::builtins::linalg {
 // OLS regression model
 [[nodiscard]] auto lm_fn(ArgsMap const& args) -> Expected<RuntimeValue> {
   auto const x_res = get_req_typed<MatrixType>(args, "x");
-  if(!x_res) return std::unexpected(std::move(x_res.error()));
+  if(!x_res)
+    return std::unexpected(std::move(x_res.error()));
   auto const y_res = get_req_typed<MatrixType>(args, "y");
-  if(!y_res) return std::unexpected(std::move(y_res.error()));
-  auto const intercept_res = get_opt_typed<BooleanType>(args, "intercept", true);
-  if(!intercept_res) return std::unexpected(std::move(intercept_res.error()));
+  if(!y_res)
+    return std::unexpected(std::move(y_res.error()));
+  auto const intercept_res =
+    get_opt_typed<BooleanType>(args, "intercept", true);
+  if(!intercept_res)
+    return std::unexpected(std::move(intercept_res.error()));
 
   auto const& x_raw_ptr = **x_res;
   auto const& y_ptr = **y_res;
@@ -350,7 +371,8 @@ export namespace state::builtins::linalg {
   double const ss_tot = (y_ptr->array() - y_mean).square().sum();
   double const r_squared = (ss_tot > 0.0) ? (1.0 - (ss_res / ss_tot)) : 1.0;
   double const adj_r_squared =
-    1.0 - ((1.0 - r_squared) * static_cast<double>(n - 1) / static_cast<double>(n - k));
+    1.0 - ((1.0 - r_squared) * static_cast<double>(n - 1) /
+           static_cast<double>(n - k));
 
   Eigen::MatrixXd xt_x_inv = (x.transpose() * x).inverse();
   double const s_squared = ss_res / static_cast<double>(n - k);
@@ -358,13 +380,16 @@ export namespace state::builtins::linalg {
 
   auto result = std::make_shared<state::data_structs::Dict>();
   result->set(
-    "coefficients", RuntimeValue{std::make_shared<Eigen::MatrixXd>(std::move(beta))}
+    "coefficients",
+    RuntimeValue{std::make_shared<Eigen::MatrixXd>(std::move(beta))}
   );
   result->set(
-    "standard_errors", RuntimeValue{std::make_shared<Eigen::MatrixXd>(std::move(se_beta))}
+    "standard_errors",
+    RuntimeValue{std::make_shared<Eigen::MatrixXd>(std::move(se_beta))}
   );
   result->set(
-    "residuals", RuntimeValue{std::make_shared<Eigen::MatrixXd>(std::move(residuals))}
+    "residuals",
+    RuntimeValue{std::make_shared<Eigen::MatrixXd>(std::move(residuals))}
   );
   result->set("r_squared", RuntimeValue{r_squared});
   result->set("adj_r_squared", RuntimeValue{adj_r_squared});

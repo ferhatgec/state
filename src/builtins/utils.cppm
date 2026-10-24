@@ -32,8 +32,42 @@ export namespace state::builtins::utils {
           return input_ptr->get(static_cast<std::size_t>(*single_idx));
         }
         if(auto const* multi_idx = std::get_if<ArrayType>(&idx_val)) {
+          auto const& idx_vec = (*multi_idx)->get_vec();
+          auto const& data_vec = input_ptr->get_vec();
           auto res = std::make_shared<Array>();
-          for(auto const& v : (*multi_idx)->get_vec()) {
+
+          // check if 'indices' is a boolean mask array (e.g., arr > 10)
+          auto is_bool_mask = false;
+          for(auto const& v : idx_vec) {
+            if(std::holds_alternative<BooleanType>(v)) {
+              is_bool_mask = true;
+              break;
+            }
+            if(std::holds_alternative<NumericType>(v)) {
+              break;
+            }
+          }
+
+          if(is_bool_mask) {
+            if(idx_vec.size() != data_vec.size()) {
+              return make_error(
+                ErrorCode::DimensionMismatch,
+                "boolean mask length ({}) must match array length ({}).",
+                idx_vec.size(),
+                data_vec.size()
+              );
+            }
+            for(auto i = 0UZ; i < idx_vec.size(); ++i) {
+              if(auto const* b = std::get_if<BooleanType>(&idx_vec[i])) {
+                if(*b)
+                  res->push(data_vec[i]);
+              }
+            }
+            return RuntimeValue{std::move(res)};
+          }
+
+          // standard positional array indexing
+          for(auto const& v : idx_vec) {
             if(auto const* n = std::get_if<NumericType>(&v))
               res->push(input_ptr->get(static_cast<std::size_t>(*n)));
             else
@@ -72,9 +106,11 @@ export namespace state::builtins::utils {
 
       if constexpr(std::is_same_v<T, MatrixType>) {
         auto const r_res = get_req_typed<NumericType>(args, "r");
-        if(!r_res) return std::unexpected(std::move(r_res.error()));
+        if(!r_res)
+          return std::unexpected(std::move(r_res.error()));
         auto const c_res = get_req_typed<NumericType>(args, "c");
-        if(!c_res) return std::unexpected(std::move(c_res.error()));
+        if(!c_res)
+          return std::unexpected(std::move(c_res.error()));
 
         auto const r = static_cast<Eigen::Index>(**r_res);
         auto const c = static_cast<Eigen::Index>(**c_res);
@@ -199,8 +235,7 @@ export namespace state::builtins::utils {
   if(!input_res)
     return std::unexpected(std::move(input_res.error()));
 
-  auto const to_it =
-    args.contains("to") ? args.find("to") : args.find("value");
+  auto const to_it = args.contains("to") ? args.find("to") : args.find("value");
   if(to_it == args.end()) {
     return make_error(
       ErrorCode::MissingArgument, "'to' or 'value' argument is required."
@@ -221,23 +256,62 @@ export namespace state::builtins::utils {
         if(auto const* single_idx = std::get_if<NumericType>(&idx_val)) {
           input_ptr->set(static_cast<std::size_t>(*single_idx), to_val);
         } else if(auto const* multi_idx = std::get_if<ArrayType>(&idx_val)) {
-          if(auto const* multi_to = std::get_if<ArrayType>(&to_val)) {
-            auto const& idx_vec = (*multi_idx)->get_vec();
+          auto const& idx_vec = (*multi_idx)->get_vec();
+          auto const& data_vec = input_ptr->get_vec();
+
+          bool is_bool_mask{false};
+          for(auto const& v : idx_vec) {
+            if(std::holds_alternative<BooleanType>(v)) {
+              is_bool_mask = true;
+              break;
+            }
+            if(std::holds_alternative<NumericType>(v)) {
+              break;
+            }
+          }
+
+          if(is_bool_mask) {
+            if(idx_vec.size() != data_vec.size()) {
+              return make_error(
+                ErrorCode::DimensionMismatch,
+                "boolean mask length ({}) must match array length ({}).",
+                idx_vec.size(),
+                data_vec.size()
+              );
+            }
+            auto const* multi_to = std::get_if<ArrayType>(&to_val);
+            auto to_idx = 0UZ;
+            for(auto i = 0UZ; i < idx_vec.size(); ++i) {
+              if(
+                auto const* b = std::get_if<BooleanType>(&idx_vec[i]); b && *b
+              ) {
+                if(multi_to) {
+                  if(to_idx < (*multi_to)->get_vec().size())
+                    input_ptr->set(i, (*multi_to)->get_vec()[to_idx++]);
+                } else {
+                  input_ptr->set(i, to_val); // scalar broadcast
+                }
+              }
+            }
+          } else if(auto const* multi_to = std::get_if<ArrayType>(&to_val)) {
             auto const& to_vec = (*multi_to)->get_vec();
-            for(auto i{0UZ}; i < idx_vec.size() && i < to_vec.size(); ++i) {
+            for(auto i = 0UZ; i < idx_vec.size() && i < to_vec.size(); ++i) {
               if(auto const* n = std::get_if<NumericType>(&idx_vec[i])) {
                 input_ptr->set(static_cast<std::size_t>(*n), to_vec[i]);
               }
             }
           } else {
-            return make_error(
-              ErrorCode::InvalidArgumentType,
-              "'to' must be an array if 'indices' is an array."
-            );
+            // scalar broadcast over numeric index array
+            for(auto const& idx_elem : idx_vec) {
+              if(auto const* n = std::get_if<NumericType>(&idx_elem)) {
+                input_ptr->set(static_cast<std::size_t>(*n), to_val);
+              }
+            }
           }
         } else {
           return make_error(
-            ErrorCode::InvalidArgumentType, "'indices' must be numeric or array."
+            ErrorCode::InvalidArgumentType,
+            "'indices' must be numeric or array."
           );
         }
         return RuntimeValue{input_ptr};
@@ -255,7 +329,7 @@ export namespace state::builtins::utils {
           if(auto const* multi_to = std::get_if<ArrayType>(&to_val)) {
             auto const& key_vec = (*multi_key)->get_vec();
             auto const& to_vec = (*multi_to)->get_vec();
-            for(auto i{0UZ}; i < key_vec.size() && i < to_vec.size(); ++i) {
+            for(auto i = 0UZ; i < key_vec.size() && i < to_vec.size(); ++i) {
               if(auto const* k = std::get_if<StringType>(&key_vec[i])) {
                 input_ptr->set(*k, to_vec[i]);
               }
@@ -276,9 +350,11 @@ export namespace state::builtins::utils {
 
       if constexpr(std::is_same_v<T, MatrixType>) {
         auto const r_res = get_req_typed<NumericType>(args, "r");
-        if(!r_res) return std::unexpected(std::move(r_res.error()));
+        if(!r_res)
+          return std::unexpected(std::move(r_res.error()));
         auto const c_res = get_req_typed<NumericType>(args, "c");
-        if(!c_res) return std::unexpected(std::move(c_res.error()));
+        if(!c_res)
+          return std::unexpected(std::move(c_res.error()));
 
         auto const* num_to = std::get_if<NumericType>(&to_val);
         if(!num_to) {
@@ -307,8 +383,11 @@ export namespace state::builtins::utils {
 
         if(auto const* single_col = std::get_if<StringType>(&cols_val)) {
           if(auto const* arr_to = std::get_if<ArrayType>(&to_val)) {
-            if(auto res = input_ptr->add_column(*single_col, (*arr_to)->get_vec());
-               !res) {
+            if(
+              auto res =
+                input_ptr->add_column(*single_col, (*arr_to)->get_vec());
+              !res
+            ) {
               return std::unexpected(std::move(res.error()));
             }
             return RuntimeValue{input_ptr};
@@ -320,7 +399,8 @@ export namespace state::builtins::utils {
         }
         return make_error(
           ErrorCode::InvalidArgumentType,
-          "multi-column set is not implemented yet; use a single string for 'cols'."
+          "multi-column set is not implemented yet; use a single string for "
+          "'cols'."
         );
       }
 
@@ -342,7 +422,7 @@ export namespace state::builtins::utils {
           if(auto const* multi_to = std::get_if<ArrayType>(&to_val)) {
             auto const& idx_vec = (*multi_idx)->get_vec();
             auto const& to_vec = (*multi_to)->get_vec();
-            for(auto j{0UZ}; j < idx_vec.size() && j < to_vec.size(); ++j) {
+            for(auto j = 0UZ; j < idx_vec.size() && j < to_vec.size(); ++j) {
               if(auto const* n = std::get_if<NumericType>(&idx_vec[j])) {
                 auto const i = static_cast<std::size_t>(*n);
                 if(i < s_copy.size()) {
@@ -378,7 +458,7 @@ export namespace state::builtins::utils {
           if(auto const* multi_to = std::get_if<ArrayType>(&to_val)) {
             auto const& idx_vec = (*multi_idx)->get_vec();
             auto const& to_vec = (*multi_to)->get_vec();
-            for(auto i{0UZ}; i < idx_vec.size() && i < to_vec.size(); ++i) {
+            for(auto i = 0UZ; i < idx_vec.size() && i < to_vec.size(); ++i) {
               if(auto const* n = std::get_if<NumericType>(&idx_vec[i])) {
                 arr->set(static_cast<std::size_t>(*n), to_vec[i]);
               }
@@ -456,9 +536,11 @@ export namespace state::builtins::utils {
 
 [[nodiscard]] auto seq_fn(ArgsMap const& args) -> Expected<RuntimeValue> {
   auto const start_res = get_req_typed<NumericType>(args, "start");
-  if(!start_res) return std::unexpected(std::move(start_res.error()));
+  if(!start_res)
+    return std::unexpected(std::move(start_res.error()));
   auto const end_res = get_req_typed<NumericType>(args, "end");
-  if(!end_res) return std::unexpected(std::move(end_res.error()));
+  if(!end_res)
+    return std::unexpected(std::move(end_res.error()));
 
   NumericType const start = **start_res;
   NumericType const end = **end_res;
@@ -470,7 +552,9 @@ export namespace state::builtins::utils {
 
   NumericType const step = *step_res;
   if(step == 0.0) {
-    return make_error(ErrorCode::InvalidArgumentValue, "'step' cannot be zero.");
+    return make_error(
+      ErrorCode::InvalidArgumentValue, "'step' cannot be zero."
+    );
   }
 
   auto arr = std::make_shared<Array>();
@@ -486,9 +570,11 @@ export namespace state::builtins::utils {
 
 [[nodiscard]] auto for_each_fn(ArgsMap const& args) -> Expected<RuntimeValue> {
   auto const arr_res = get_req_typed<ArrayType>(args, "input");
-  if(!arr_res) return std::unexpected(std::move(arr_res.error()));
+  if(!arr_res)
+    return std::unexpected(std::move(arr_res.error()));
   auto const fn_res = get_req_typed<LambdaType>(args, "fn");
-  if(!fn_res) return std::unexpected(std::move(fn_res.error()));
+  if(!fn_res)
+    return std::unexpected(std::move(fn_res.error()));
 
   auto const& arr_ptr = **arr_res;
   auto const& fn_ptr = **fn_res;
@@ -500,8 +586,7 @@ export namespace state::builtins::utils {
 
     if(!std::holds_alternative<NaType>(*res)) {
       return make_error(
-        ErrorCode::TypeMismatch,
-        "for_each callback function must return 'na'."
+        ErrorCode::TypeMismatch, "for_each callback function must return 'na'."
       );
     }
   }
@@ -510,9 +595,11 @@ export namespace state::builtins::utils {
 
 [[nodiscard]] auto map_fn(ArgsMap const& args) -> Expected<RuntimeValue> {
   auto const arr_res = get_req_typed<ArrayType>(args, "input");
-  if(!arr_res) return std::unexpected(std::move(arr_res.error()));
+  if(!arr_res)
+    return std::unexpected(std::move(arr_res.error()));
   auto const fn_res = get_req_typed<LambdaType>(args, "fn");
-  if(!fn_res) return std::unexpected(std::move(fn_res.error()));
+  if(!fn_res)
+    return std::unexpected(std::move(fn_res.error()));
 
   auto const& vec = (**arr_res)->get_vec();
   auto const& fn_ptr = **fn_res;
@@ -528,7 +615,7 @@ export namespace state::builtins::utils {
   auto const expected_type_index = first_res->index();
   result_arr->push(std::move(*first_res));
 
-  for(auto i{1UZ}; i < vec.size(); ++i) {
+  for(auto i = 1UZ; i < vec.size(); ++i) {
     auto res = fn_ptr->call({{"input", vec[i]}});
     if(!res)
       return std::unexpected(std::move(res.error()));
@@ -536,7 +623,8 @@ export namespace state::builtins::utils {
     if(res->index() != expected_type_index) {
       return make_error(
         ErrorCode::TypeMismatch,
-        "mapped function must return strictly consistent types for all elements."
+        "mapped function must return strictly consistent types for all "
+        "elements."
       );
     }
     result_arr->push(std::move(*res));
@@ -547,16 +635,19 @@ export namespace state::builtins::utils {
 
 [[nodiscard]] auto filter_fn(ArgsMap const& args) -> Expected<RuntimeValue> {
   auto const df_res = get_req_typed<DataFrameType>(args, "input");
-  if(!df_res) return std::unexpected(std::move(df_res.error()));
+  if(!df_res)
+    return std::unexpected(std::move(df_res.error()));
   auto const fn_res = get_req_typed<LambdaType>(args, "fn");
-  if(!fn_res) return std::unexpected(std::move(fn_res.error()));
+  if(!fn_res)
+    return std::unexpected(std::move(fn_res.error()));
 
   return RuntimeValue{(**df_res)->lazy_filter(**fn_res)};
 }
 
 [[nodiscard]] auto collect_fn(ArgsMap const& args) -> Expected<RuntimeValue> {
   auto const df_res = get_req_typed<DataFrameType>(args, "input");
-  if(!df_res) return std::unexpected(std::move(df_res.error()));
+  if(!df_res)
+    return std::unexpected(std::move(df_res.error()));
 
   return (**df_res)->collect().transform([](std::shared_ptr<DataFrame> df) {
     return RuntimeValue{std::move(df)};
@@ -565,11 +656,14 @@ export namespace state::builtins::utils {
 
 [[nodiscard]] auto select_fn(ArgsMap const& args) -> Expected<RuntimeValue> {
   auto const df_res = get_req_typed<DataFrameType>(args, "input");
-  if(!df_res) return std::unexpected(std::move(df_res.error()));
+  if(!df_res)
+    return std::unexpected(std::move(df_res.error()));
   auto const cols_res = get_req_arg(args, "cols");
-  if(!cols_res) return std::unexpected(std::move(cols_res.error()));
+  if(!cols_res)
+    return std::unexpected(std::move(cols_res.error()));
   auto const inplace_res = get_opt_typed<BooleanType>(args, "inplace", false);
-  if(!inplace_res) return std::unexpected(std::move(inplace_res.error()));
+  if(!inplace_res)
+    return std::unexpected(std::move(inplace_res.error()));
 
   auto const& df_ptr = **df_res;
   auto const& cols_val = **cols_res;

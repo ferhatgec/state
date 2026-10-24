@@ -20,13 +20,12 @@ using namespace state::runtime_value;
 using namespace state::builtins;
 
 export namespace state::builtins {
-using FallibleFnPtr   = Expected<RuntimeValue> (*)(ArgsMap const& args);
+using FallibleFnPtr = Expected<RuntimeValue> (*)(ArgsMap const& args);
 using InfallibleFnPtr = RuntimeValue (*)(ArgsMap const& args);
 
 template <typename T>
-concept IsInOrFalliblePtr =
-  std::is_same_v<FallibleFnPtr, std::decay_t<T>> ||
-  std::is_same_v<InfallibleFnPtr, std::decay_t<T>>;
+concept IsInOrFalliblePtr = std::is_same_v<FallibleFnPtr, std::decay_t<T>> ||
+                            std::is_same_v<InfallibleFnPtr, std::decay_t<T>>;
 
 template <typename Fn>
   requires IsInOrFalliblePtr<Fn>
@@ -53,8 +52,10 @@ struct BuiltinFunction : Callable {
   }
 };
 
-BuiltinFunction(std::string_view, FallibleFnPtr) -> BuiltinFunction<FallibleFnPtr>;
-BuiltinFunction(std::string_view, InfallibleFnPtr) -> BuiltinFunction<InfallibleFnPtr>;
+BuiltinFunction(std::string_view, FallibleFnPtr)
+  -> BuiltinFunction<FallibleFnPtr>;
+BuiltinFunction(std::string_view, InfallibleFnPtr)
+  -> BuiltinFunction<InfallibleFnPtr>;
 
 class Registry {
   // clang-format off
@@ -379,14 +380,16 @@ class Registry {
 
     // if_else(condition: bool, true_fn: func, false_fn: func) @ any
     register_fn(
-      builtin_kws(IfElse),
-      +[](ArgsMap const& args) -> Expected<RuntimeValue> {
+      builtin_kws(IfElse), +[](ArgsMap const& args) -> Expected<RuntimeValue> {
         auto const cond_res = get_req_typed<BooleanType>(args, "condition");
-        if(!cond_res) return std::unexpected(std::move(cond_res.error()));
+        if(!cond_res)
+          return std::unexpected(std::move(cond_res.error()));
         auto const true_res = get_req_typed<LambdaType>(args, "true_fn");
-        if(!true_res) return std::unexpected(std::move(true_res.error()));
+        if(!true_res)
+          return std::unexpected(std::move(true_res.error()));
         auto const false_res = get_req_typed<LambdaType>(args, "false_fn");
-        if(!false_res) return std::unexpected(std::move(false_res.error()));
+        if(!false_res)
+          return std::unexpected(std::move(false_res.error()));
 
         return (**cond_res) ? (**true_res)->call({}) : (**false_res)->call({});
       }
@@ -394,8 +397,7 @@ class Registry {
 
     // print(input: any, formats: array) @ na
     register_fn(
-      builtin_kws(Print),
-      +[](ArgsMap const& args) -> Expected<RuntimeValue> {
+      builtin_kws(Print), +[](ArgsMap const& args) -> Expected<RuntimeValue> {
         auto const input_it = args.find("input");
         if(input_it == args.end())
           return RuntimeValue{NaType{}};
@@ -441,10 +443,12 @@ class Registry {
             result.reserve(fmt_str.length() + (vec.size() * 10));
             auto out = std::back_inserter(result);
 
-            auto arr_idx{0UZ};
+            auto arr_idx = 0UZ;
             for(char const ch : fmt_str) {
               if(ch == '%' && arr_idx < vec.size()) {
-                std::format_to(out, "{}", data_structs::to_string(vec[arr_idx++]));
+                std::format_to(
+                  out, "{}", data_structs::to_string(vec[arr_idx++])
+                );
               } else {
                 *out++ = ch;
               }

@@ -44,12 +44,17 @@ class SemanticValidator {
           record_error("state named '{}' has already been declared.", st->name);
         }
       } else if(auto const* fn = std::get_if<FuncDecl>(&decl)) {
-        if(!declared_funcs_.emplace(fn->name, fn->lambda.params.size()).second) {
-          record_error("function named '{}' has already been declared.", fn->name);
+        if(!declared_funcs_.emplace(fn->name, fn->lambda.params.size())
+              .second) {
+          record_error(
+            "function named '{}' has already been declared.", fn->name
+          );
         }
       } else if(auto const* pipe = std::get_if<PipelineDecl>(&decl)) {
         if(!declared_pipelines_.insert(pipe->name).second) {
-          record_error("pipeline named '{}' has already been declared.", pipe->name);
+          record_error(
+            "pipeline named '{}' has already been declared.", pipe->name
+          );
         }
       }
     }
@@ -71,9 +76,11 @@ class SemanticValidator {
  private:
   template <typename... Args>
   auto record_error(std::format_string<Args...> fmt, Args&&... args) -> void {
-    errors_.push_back(SemanticError{
-      .message = std::format(fmt, std::forward<Args>(args)...),
-    });
+    errors_.push_back(
+      SemanticError{
+        .message = std::format(fmt, std::forward<Args>(args)...),
+      }
+    );
   }
 
   auto validate_decl(StateDecl const& state) -> void {
@@ -154,11 +161,9 @@ class SemanticValidator {
         "cannot call state '{}' from inside a function/state.",
         expr->function_name
       );
-    } else if(
-      !std::ranges::contains(
-        builtin_functions::builtin_func_kws, expr->function_name
-      )
-    ) {
+    } else if(!std::ranges::contains(
+                builtin_functions::builtin_func_kws, expr->function_name
+              )) {
       auto const it = declared_funcs_.find(expr->function_name);
       if(it == declared_funcs_.end()) {
         record_error("undefined function '{}'.", expr->function_name);

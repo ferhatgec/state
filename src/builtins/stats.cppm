@@ -4,7 +4,6 @@
 //
 module;
 
-#include <cerrno>
 #include <boost/math/distributions/beta.hpp>
 #include <boost/math/distributions/binomial.hpp>
 #include <boost/math/distributions/cauchy.hpp>
@@ -24,6 +23,7 @@ module;
 #include <boost/math/distributions/students_t.hpp>
 #include <boost/math/distributions/uniform.hpp>
 #include <boost/math/distributions/weibull.hpp>
+#include <cerrno>
 
 #include <boost/math/special_functions/beta.hpp>
 #include <boost/math/special_functions/digamma.hpp>
@@ -47,8 +47,7 @@ using NoThrowPolicy = policies::policy<
   policies::domain_error<policies::errno_on_error>,
   policies::pole_error<policies::errno_on_error>,
   policies::overflow_error<policies::errno_on_error>,
-  policies::evaluation_error<policies::errno_on_error>
->;
+  policies::evaluation_error<policies::errno_on_error>>;
 
 template <typename Fn>
 [[nodiscard]] auto eval_boost_noexcept(
@@ -75,7 +74,8 @@ template <typename Fn>
   std::string_view target_name = "input",
   std::source_location loc = std::source_location::current()
 ) -> Expected<std::optional<NumericType>> {
-  auto const key = args.contains(target_name) ? target_name : std::string_view{"input"};
+  auto const key =
+    args.contains(target_name) ? target_name : std::string_view{"input"};
   auto const it = args.find(key);
   if(it == args.end()) {
     return make_error(
@@ -141,355 +141,823 @@ struct NumericArrayExtract {
 export namespace state::builtins::stats {
 // normal (Gaussian) distribution
 [[nodiscard]] auto dnorm_fn(ArgsMap const& args) -> Expected<RuntimeValue> {
-  auto t = get_target(args); if(!t) return std::unexpected(std::move(t.error()));
-  if(!*t) return RuntimeValue{NaType{}};
-  auto mean = get_opt_typed<NumericType>(args, "mean", 0.0); if(!mean) return std::unexpected(std::move(mean.error()));
-  auto sd = get_opt_typed<NumericType>(args, "sd", 1.0); if(!sd) return std::unexpected(std::move(sd.error()));
-  return eval_boost_noexcept([&] { return pdf(normal_distribution<NumericType, NoThrowPolicy>(*mean, *sd), **t); });
+  auto t = get_target(args);
+  if(!t)
+    return std::unexpected(std::move(t.error()));
+  if(!*t)
+    return RuntimeValue{NaType{}};
+  auto mean = get_opt_typed<NumericType>(args, "mean", 0.0);
+  if(!mean)
+    return std::unexpected(std::move(mean.error()));
+  auto sd = get_opt_typed<NumericType>(args, "sd", 1.0);
+  if(!sd)
+    return std::unexpected(std::move(sd.error()));
+  return eval_boost_noexcept([&] {
+    return pdf(
+      normal_distribution<NumericType, NoThrowPolicy>(*mean, *sd), **t
+    );
+  });
 }
 [[nodiscard]] auto pnorm_fn(ArgsMap const& args) -> Expected<RuntimeValue> {
-  auto t = get_target(args); if(!t) return std::unexpected(std::move(t.error()));
-  if(!*t) return RuntimeValue{NaType{}};
-  auto mean = get_opt_typed<NumericType>(args, "mean", 0.0); if(!mean) return std::unexpected(std::move(mean.error()));
-  auto sd = get_opt_typed<NumericType>(args, "sd", 1.0); if(!sd) return std::unexpected(std::move(sd.error()));
-  return eval_boost_noexcept([&] { return cdf(normal_distribution<NumericType, NoThrowPolicy>(*mean, *sd), **t); });
+  auto t = get_target(args);
+  if(!t)
+    return std::unexpected(std::move(t.error()));
+  if(!*t)
+    return RuntimeValue{NaType{}};
+  auto mean = get_opt_typed<NumericType>(args, "mean", 0.0);
+  if(!mean)
+    return std::unexpected(std::move(mean.error()));
+  auto sd = get_opt_typed<NumericType>(args, "sd", 1.0);
+  if(!sd)
+    return std::unexpected(std::move(sd.error()));
+  return eval_boost_noexcept([&] {
+    return cdf(
+      normal_distribution<NumericType, NoThrowPolicy>(*mean, *sd), **t
+    );
+  });
 }
 [[nodiscard]] auto qnorm_fn(ArgsMap const& args) -> Expected<RuntimeValue> {
-  auto t = get_target(args); if(!t) return std::unexpected(std::move(t.error()));
-  if(!*t) return RuntimeValue{NaType{}};
-  auto mean = get_opt_typed<NumericType>(args, "mean", 0.0); if(!mean) return std::unexpected(std::move(mean.error()));
-  auto sd = get_opt_typed<NumericType>(args, "sd", 1.0); if(!sd) return std::unexpected(std::move(sd.error()));
-  return eval_boost_noexcept([&] { return quantile(normal_distribution<NumericType, NoThrowPolicy>(*mean, *sd), **t); });
+  auto t = get_target(args);
+  if(!t)
+    return std::unexpected(std::move(t.error()));
+  if(!*t)
+    return RuntimeValue{NaType{}};
+  auto mean = get_opt_typed<NumericType>(args, "mean", 0.0);
+  if(!mean)
+    return std::unexpected(std::move(mean.error()));
+  auto sd = get_opt_typed<NumericType>(args, "sd", 1.0);
+  if(!sd)
+    return std::unexpected(std::move(sd.error()));
+  return eval_boost_noexcept([&] {
+    return quantile(
+      normal_distribution<NumericType, NoThrowPolicy>(*mean, *sd), **t
+    );
+  });
 }
 
 // Student's t distribution
 [[nodiscard]] auto dt_fn(ArgsMap const& args) -> Expected<RuntimeValue> {
-  auto t = get_target(args); if(!t) return std::unexpected(std::move(t.error()));
-  if(!*t) return RuntimeValue{NaType{}};
-  auto df = get_req_typed<NumericType>(args, "df"); if(!df) return std::unexpected(std::move(df.error()));
-  return eval_boost_noexcept([&] { return pdf(students_t_distribution<NumericType, NoThrowPolicy>(**df), **t); });
+  auto t = get_target(args);
+  if(!t)
+    return std::unexpected(std::move(t.error()));
+  if(!*t)
+    return RuntimeValue{NaType{}};
+  auto df = get_req_typed<NumericType>(args, "df");
+  if(!df)
+    return std::unexpected(std::move(df.error()));
+  return eval_boost_noexcept([&] {
+    return pdf(students_t_distribution<NumericType, NoThrowPolicy>(**df), **t);
+  });
 }
 [[nodiscard]] auto pt_fn(ArgsMap const& args) -> Expected<RuntimeValue> {
-  auto t = get_target(args); if(!t) return std::unexpected(std::move(t.error()));
-  if(!*t) return RuntimeValue{NaType{}};
-  auto df = get_req_typed<NumericType>(args, "df"); if(!df) return std::unexpected(std::move(df.error()));
-  return eval_boost_noexcept([&] { return cdf(students_t_distribution<NumericType, NoThrowPolicy>(**df), **t); });
+  auto t = get_target(args);
+  if(!t)
+    return std::unexpected(std::move(t.error()));
+  if(!*t)
+    return RuntimeValue{NaType{}};
+  auto df = get_req_typed<NumericType>(args, "df");
+  if(!df)
+    return std::unexpected(std::move(df.error()));
+  return eval_boost_noexcept([&] {
+    return cdf(students_t_distribution<NumericType, NoThrowPolicy>(**df), **t);
+  });
 }
 [[nodiscard]] auto qt_fn(ArgsMap const& args) -> Expected<RuntimeValue> {
-  auto t = get_target(args); if(!t) return std::unexpected(std::move(t.error()));
-  if(!*t) return RuntimeValue{NaType{}};
-  auto df = get_req_typed<NumericType>(args, "df"); if(!df) return std::unexpected(std::move(df.error()));
-  return eval_boost_noexcept([&] { return quantile(students_t_distribution<NumericType, NoThrowPolicy>(**df), **t); });
+  auto t = get_target(args);
+  if(!t)
+    return std::unexpected(std::move(t.error()));
+  if(!*t)
+    return RuntimeValue{NaType{}};
+  auto df = get_req_typed<NumericType>(args, "df");
+  if(!df)
+    return std::unexpected(std::move(df.error()));
+  return eval_boost_noexcept([&] {
+    return quantile(
+      students_t_distribution<NumericType, NoThrowPolicy>(**df), **t
+    );
+  });
 }
 
 // chi-squared distribution
 [[nodiscard]] auto dchisq_fn(ArgsMap const& args) -> Expected<RuntimeValue> {
-  auto t = get_target(args); if(!t) return std::unexpected(std::move(t.error()));
-  if(!*t) return RuntimeValue{NaType{}};
-  auto df = get_req_typed<NumericType>(args, "df"); if(!df) return std::unexpected(std::move(df.error()));
-  return eval_boost_noexcept([&] { return pdf(chi_squared_distribution<NumericType, NoThrowPolicy>(**df), **t); });
+  auto t = get_target(args);
+  if(!t)
+    return std::unexpected(std::move(t.error()));
+  if(!*t)
+    return RuntimeValue{NaType{}};
+  auto df = get_req_typed<NumericType>(args, "df");
+  if(!df)
+    return std::unexpected(std::move(df.error()));
+  return eval_boost_noexcept([&] {
+    return pdf(chi_squared_distribution<NumericType, NoThrowPolicy>(**df), **t);
+  });
 }
 [[nodiscard]] auto pchisq_fn(ArgsMap const& args) -> Expected<RuntimeValue> {
-  auto t = get_target(args); if(!t) return std::unexpected(std::move(t.error()));
-  if(!*t) return RuntimeValue{NaType{}};
-  auto df = get_req_typed<NumericType>(args, "df"); if(!df) return std::unexpected(std::move(df.error()));
-  return eval_boost_noexcept([&] { return cdf(chi_squared_distribution<NumericType, NoThrowPolicy>(**df), **t); });
+  auto t = get_target(args);
+  if(!t)
+    return std::unexpected(std::move(t.error()));
+  if(!*t)
+    return RuntimeValue{NaType{}};
+  auto df = get_req_typed<NumericType>(args, "df");
+  if(!df)
+    return std::unexpected(std::move(df.error()));
+  return eval_boost_noexcept([&] {
+    return cdf(chi_squared_distribution<NumericType, NoThrowPolicy>(**df), **t);
+  });
 }
 [[nodiscard]] auto qchisq_fn(ArgsMap const& args) -> Expected<RuntimeValue> {
-  auto t = get_target(args); if(!t) return std::unexpected(std::move(t.error()));
-  if(!*t) return RuntimeValue{NaType{}};
-  auto df = get_req_typed<NumericType>(args, "df"); if(!df) return std::unexpected(std::move(df.error()));
-  return eval_boost_noexcept([&] { return quantile(chi_squared_distribution<NumericType, NoThrowPolicy>(**df), **t); });
+  auto t = get_target(args);
+  if(!t)
+    return std::unexpected(std::move(t.error()));
+  if(!*t)
+    return RuntimeValue{NaType{}};
+  auto df = get_req_typed<NumericType>(args, "df");
+  if(!df)
+    return std::unexpected(std::move(df.error()));
+  return eval_boost_noexcept([&] {
+    return quantile(
+      chi_squared_distribution<NumericType, NoThrowPolicy>(**df), **t
+    );
+  });
 }
 
 // Fisher's F distribution
 [[nodiscard]] auto df_fn(ArgsMap const& args) -> Expected<RuntimeValue> {
-  auto t = get_target(args); if(!t) return std::unexpected(std::move(t.error()));
-  if(!*t) return RuntimeValue{NaType{}};
-  auto df1 = get_req_typed<NumericType>(args, "df1"); if(!df1) return std::unexpected(std::move(df1.error()));
-  auto df2 = get_req_typed<NumericType>(args, "df2"); if(!df2) return std::unexpected(std::move(df2.error()));
-  return eval_boost_noexcept([&] { return pdf(fisher_f_distribution<NumericType, NoThrowPolicy>(**df1, **df2), **t); });
+  auto t = get_target(args);
+  if(!t)
+    return std::unexpected(std::move(t.error()));
+  if(!*t)
+    return RuntimeValue{NaType{}};
+  auto df1 = get_req_typed<NumericType>(args, "df1");
+  if(!df1)
+    return std::unexpected(std::move(df1.error()));
+  auto df2 = get_req_typed<NumericType>(args, "df2");
+  if(!df2)
+    return std::unexpected(std::move(df2.error()));
+  return eval_boost_noexcept([&] {
+    return pdf(
+      fisher_f_distribution<NumericType, NoThrowPolicy>(**df1, **df2), **t
+    );
+  });
 }
 [[nodiscard]] auto pf_fn(ArgsMap const& args) -> Expected<RuntimeValue> {
-  auto t = get_target(args); if(!t) return std::unexpected(std::move(t.error()));
-  if(!*t) return RuntimeValue{NaType{}};
-  auto df1 = get_req_typed<NumericType>(args, "df1"); if(!df1) return std::unexpected(std::move(df1.error()));
-  auto df2 = get_req_typed<NumericType>(args, "df2"); if(!df2) return std::unexpected(std::move(df2.error()));
-  return eval_boost_noexcept([&] { return cdf(fisher_f_distribution<NumericType, NoThrowPolicy>(**df1, **df2), **t); });
+  auto t = get_target(args);
+  if(!t)
+    return std::unexpected(std::move(t.error()));
+  if(!*t)
+    return RuntimeValue{NaType{}};
+  auto df1 = get_req_typed<NumericType>(args, "df1");
+  if(!df1)
+    return std::unexpected(std::move(df1.error()));
+  auto df2 = get_req_typed<NumericType>(args, "df2");
+  if(!df2)
+    return std::unexpected(std::move(df2.error()));
+  return eval_boost_noexcept([&] {
+    return cdf(
+      fisher_f_distribution<NumericType, NoThrowPolicy>(**df1, **df2), **t
+    );
+  });
 }
 [[nodiscard]] auto qf_fn(ArgsMap const& args) -> Expected<RuntimeValue> {
-  auto t = get_target(args); if(!t) return std::unexpected(std::move(t.error()));
-  if(!*t) return RuntimeValue{NaType{}};
-  auto df1 = get_req_typed<NumericType>(args, "df1"); if(!df1) return std::unexpected(std::move(df1.error()));
-  auto df2 = get_req_typed<NumericType>(args, "df2"); if(!df2) return std::unexpected(std::move(df2.error()));
-  return eval_boost_noexcept([&] { return quantile(fisher_f_distribution<NumericType, NoThrowPolicy>(**df1, **df2), **t); });
+  auto t = get_target(args);
+  if(!t)
+    return std::unexpected(std::move(t.error()));
+  if(!*t)
+    return RuntimeValue{NaType{}};
+  auto df1 = get_req_typed<NumericType>(args, "df1");
+  if(!df1)
+    return std::unexpected(std::move(df1.error()));
+  auto df2 = get_req_typed<NumericType>(args, "df2");
+  if(!df2)
+    return std::unexpected(std::move(df2.error()));
+  return eval_boost_noexcept([&] {
+    return quantile(
+      fisher_f_distribution<NumericType, NoThrowPolicy>(**df1, **df2), **t
+    );
+  });
 }
 
 // binomial distribution
 [[nodiscard]] auto dbinom_fn(ArgsMap const& args) -> Expected<RuntimeValue> {
-  auto t = get_target(args); if(!t) return std::unexpected(std::move(t.error()));
-  if(!*t) return RuntimeValue{NaType{}};
-  auto size = get_req_typed<NumericType>(args, "size"); if(!size) return std::unexpected(std::move(size.error()));
-  auto prob = get_req_typed<NumericType>(args, "prob"); if(!prob) return std::unexpected(std::move(prob.error()));
-  return eval_boost_noexcept([&] { return pdf(binomial_distribution<NumericType, NoThrowPolicy>(**size, **prob), **t); });
+  auto t = get_target(args);
+  if(!t)
+    return std::unexpected(std::move(t.error()));
+  if(!*t)
+    return RuntimeValue{NaType{}};
+  auto size = get_req_typed<NumericType>(args, "size");
+  if(!size)
+    return std::unexpected(std::move(size.error()));
+  auto prob = get_req_typed<NumericType>(args, "prob");
+  if(!prob)
+    return std::unexpected(std::move(prob.error()));
+  return eval_boost_noexcept([&] {
+    return pdf(
+      binomial_distribution<NumericType, NoThrowPolicy>(**size, **prob), **t
+    );
+  });
 }
 [[nodiscard]] auto pbinom_fn(ArgsMap const& args) -> Expected<RuntimeValue> {
-  auto t = get_target(args); if(!t) return std::unexpected(std::move(t.error()));
-  if(!*t) return RuntimeValue{NaType{}};
-  auto size = get_req_typed<NumericType>(args, "size"); if(!size) return std::unexpected(std::move(size.error()));
-  auto prob = get_req_typed<NumericType>(args, "prob"); if(!prob) return std::unexpected(std::move(prob.error()));
-  return eval_boost_noexcept([&] { return cdf(binomial_distribution<NumericType, NoThrowPolicy>(**size, **prob), **t); });
+  auto t = get_target(args);
+  if(!t)
+    return std::unexpected(std::move(t.error()));
+  if(!*t)
+    return RuntimeValue{NaType{}};
+  auto size = get_req_typed<NumericType>(args, "size");
+  if(!size)
+    return std::unexpected(std::move(size.error()));
+  auto prob = get_req_typed<NumericType>(args, "prob");
+  if(!prob)
+    return std::unexpected(std::move(prob.error()));
+  return eval_boost_noexcept([&] {
+    return cdf(
+      binomial_distribution<NumericType, NoThrowPolicy>(**size, **prob), **t
+    );
+  });
 }
 [[nodiscard]] auto qbinom_fn(ArgsMap const& args) -> Expected<RuntimeValue> {
-  auto t = get_target(args); if(!t) return std::unexpected(std::move(t.error()));
-  if(!*t) return RuntimeValue{NaType{}};
-  auto size = get_req_typed<NumericType>(args, "size"); if(!size) return std::unexpected(std::move(size.error()));
-  auto prob = get_req_typed<NumericType>(args, "prob"); if(!prob) return std::unexpected(std::move(prob.error()));
-  return eval_boost_noexcept([&] { return quantile(binomial_distribution<NumericType, NoThrowPolicy>(**size, **prob), **t); });
+  auto t = get_target(args);
+  if(!t)
+    return std::unexpected(std::move(t.error()));
+  if(!*t)
+    return RuntimeValue{NaType{}};
+  auto size = get_req_typed<NumericType>(args, "size");
+  if(!size)
+    return std::unexpected(std::move(size.error()));
+  auto prob = get_req_typed<NumericType>(args, "prob");
+  if(!prob)
+    return std::unexpected(std::move(prob.error()));
+  return eval_boost_noexcept([&] {
+    return quantile(
+      binomial_distribution<NumericType, NoThrowPolicy>(**size, **prob), **t
+    );
+  });
 }
 
 // Poisson distribution
 [[nodiscard]] auto dpois_fn(ArgsMap const& args) -> Expected<RuntimeValue> {
-  auto t = get_target(args); if(!t) return std::unexpected(std::move(t.error()));
-  if(!*t) return RuntimeValue{NaType{}};
-  auto lambda = get_req_typed<NumericType>(args, "lambda"); if(!lambda) return std::unexpected(std::move(lambda.error()));
-  return eval_boost_noexcept([&] { return pdf(poisson_distribution<NumericType, NoThrowPolicy>(**lambda), **t); });
+  auto t = get_target(args);
+  if(!t)
+    return std::unexpected(std::move(t.error()));
+  if(!*t)
+    return RuntimeValue{NaType{}};
+  auto lambda = get_req_typed<NumericType>(args, "lambda");
+  if(!lambda)
+    return std::unexpected(std::move(lambda.error()));
+  return eval_boost_noexcept([&] {
+    return pdf(poisson_distribution<NumericType, NoThrowPolicy>(**lambda), **t);
+  });
 }
 [[nodiscard]] auto ppois_fn(ArgsMap const& args) -> Expected<RuntimeValue> {
-  auto t = get_target(args); if(!t) return std::unexpected(std::move(t.error()));
-  if(!*t) return RuntimeValue{NaType{}};
-  auto lambda = get_req_typed<NumericType>(args, "lambda"); if(!lambda) return std::unexpected(std::move(lambda.error()));
-  return eval_boost_noexcept([&] { return cdf(poisson_distribution<NumericType, NoThrowPolicy>(**lambda), **t); });
+  auto t = get_target(args);
+  if(!t)
+    return std::unexpected(std::move(t.error()));
+  if(!*t)
+    return RuntimeValue{NaType{}};
+  auto lambda = get_req_typed<NumericType>(args, "lambda");
+  if(!lambda)
+    return std::unexpected(std::move(lambda.error()));
+  return eval_boost_noexcept([&] {
+    return cdf(poisson_distribution<NumericType, NoThrowPolicy>(**lambda), **t);
+  });
 }
 [[nodiscard]] auto qpois_fn(ArgsMap const& args) -> Expected<RuntimeValue> {
-  auto t = get_target(args); if(!t) return std::unexpected(std::move(t.error()));
-  if(!*t) return RuntimeValue{NaType{}};
-  auto lambda = get_req_typed<NumericType>(args, "lambda"); if(!lambda) return std::unexpected(std::move(lambda.error()));
-  return eval_boost_noexcept([&] { return quantile(poisson_distribution<NumericType, NoThrowPolicy>(**lambda), **t); });
+  auto t = get_target(args);
+  if(!t)
+    return std::unexpected(std::move(t.error()));
+  if(!*t)
+    return RuntimeValue{NaType{}};
+  auto lambda = get_req_typed<NumericType>(args, "lambda");
+  if(!lambda)
+    return std::unexpected(std::move(lambda.error()));
+  return eval_boost_noexcept([&] {
+    return quantile(
+      poisson_distribution<NumericType, NoThrowPolicy>(**lambda), **t
+    );
+  });
 }
 
 // uniform distribution
 [[nodiscard]] auto dunif_fn(ArgsMap const& args) -> Expected<RuntimeValue> {
-  auto t = get_target(args); if(!t) return std::unexpected(std::move(t.error()));
-  if(!*t) return RuntimeValue{NaType{}};
-  auto min = get_opt_typed<NumericType>(args, "min", 0.0); if(!min) return std::unexpected(std::move(min.error()));
-  auto max = get_opt_typed<NumericType>(args, "max", 1.0); if(!max) return std::unexpected(std::move(max.error()));
-  return eval_boost_noexcept([&] { return pdf(uniform_distribution<NumericType, NoThrowPolicy>(*min, *max), **t); });
+  auto t = get_target(args);
+  if(!t)
+    return std::unexpected(std::move(t.error()));
+  if(!*t)
+    return RuntimeValue{NaType{}};
+  auto min = get_opt_typed<NumericType>(args, "min", 0.0);
+  if(!min)
+    return std::unexpected(std::move(min.error()));
+  auto max = get_opt_typed<NumericType>(args, "max", 1.0);
+  if(!max)
+    return std::unexpected(std::move(max.error()));
+  return eval_boost_noexcept([&] {
+    return pdf(
+      uniform_distribution<NumericType, NoThrowPolicy>(*min, *max), **t
+    );
+  });
 }
 [[nodiscard]] auto punif_fn(ArgsMap const& args) -> Expected<RuntimeValue> {
-  auto t = get_target(args); if(!t) return std::unexpected(std::move(t.error()));
-  if(!*t) return RuntimeValue{NaType{}};
-  auto min = get_opt_typed<NumericType>(args, "min", 0.0); if(!min) return std::unexpected(std::move(min.error()));
-  auto max = get_opt_typed<NumericType>(args, "max", 1.0); if(!max) return std::unexpected(std::move(max.error()));
-  return eval_boost_noexcept([&] { return cdf(uniform_distribution<NumericType, NoThrowPolicy>(*min, *max), **t); });
+  auto t = get_target(args);
+  if(!t)
+    return std::unexpected(std::move(t.error()));
+  if(!*t)
+    return RuntimeValue{NaType{}};
+  auto min = get_opt_typed<NumericType>(args, "min", 0.0);
+  if(!min)
+    return std::unexpected(std::move(min.error()));
+  auto max = get_opt_typed<NumericType>(args, "max", 1.0);
+  if(!max)
+    return std::unexpected(std::move(max.error()));
+  return eval_boost_noexcept([&] {
+    return cdf(
+      uniform_distribution<NumericType, NoThrowPolicy>(*min, *max), **t
+    );
+  });
 }
 [[nodiscard]] auto qunif_fn(ArgsMap const& args) -> Expected<RuntimeValue> {
-  auto t = get_target(args); if(!t) return std::unexpected(std::move(t.error()));
-  if(!*t) return RuntimeValue{NaType{}};
-  auto min = get_opt_typed<NumericType>(args, "min", 0.0); if(!min) return std::unexpected(std::move(min.error()));
-  auto max = get_opt_typed<NumericType>(args, "max", 1.0); if(!max) return std::unexpected(std::move(max.error()));
-  return eval_boost_noexcept([&] { return quantile(uniform_distribution<NumericType, NoThrowPolicy>(*min, *max), **t); });
+  auto t = get_target(args);
+  if(!t)
+    return std::unexpected(std::move(t.error()));
+  if(!*t)
+    return RuntimeValue{NaType{}};
+  auto min = get_opt_typed<NumericType>(args, "min", 0.0);
+  if(!min)
+    return std::unexpected(std::move(min.error()));
+  auto max = get_opt_typed<NumericType>(args, "max", 1.0);
+  if(!max)
+    return std::unexpected(std::move(max.error()));
+  return eval_boost_noexcept([&] {
+    return quantile(
+      uniform_distribution<NumericType, NoThrowPolicy>(*min, *max), **t
+    );
+  });
 }
 
 // beta distribution
 [[nodiscard]] auto dbeta_fn(ArgsMap const& args) -> Expected<RuntimeValue> {
-  auto t = get_target(args); if(!t) return std::unexpected(std::move(t.error()));
-  if(!*t) return RuntimeValue{NaType{}};
-  auto s1 = get_req_typed<NumericType>(args, "shape1"); if(!s1) return std::unexpected(std::move(s1.error()));
-  auto s2 = get_req_typed<NumericType>(args, "shape2"); if(!s2) return std::unexpected(std::move(s2.error()));
-  return eval_boost_noexcept([&] { return pdf(beta_distribution<NumericType, NoThrowPolicy>(**s1, **s2), **t); });
+  auto t = get_target(args);
+  if(!t)
+    return std::unexpected(std::move(t.error()));
+  if(!*t)
+    return RuntimeValue{NaType{}};
+  auto s1 = get_req_typed<NumericType>(args, "shape1");
+  if(!s1)
+    return std::unexpected(std::move(s1.error()));
+  auto s2 = get_req_typed<NumericType>(args, "shape2");
+  if(!s2)
+    return std::unexpected(std::move(s2.error()));
+  return eval_boost_noexcept([&] {
+    return pdf(beta_distribution<NumericType, NoThrowPolicy>(**s1, **s2), **t);
+  });
 }
 [[nodiscard]] auto pbeta_fn(ArgsMap const& args) -> Expected<RuntimeValue> {
-  auto t = get_target(args); if(!t) return std::unexpected(std::move(t.error()));
-  if(!*t) return RuntimeValue{NaType{}};
-  auto s1 = get_req_typed<NumericType>(args, "shape1"); if(!s1) return std::unexpected(std::move(s1.error()));
-  auto s2 = get_req_typed<NumericType>(args, "shape2"); if(!s2) return std::unexpected(std::move(s2.error()));
-  return eval_boost_noexcept([&] { return cdf(beta_distribution<NumericType, NoThrowPolicy>(**s1, **s2), **t); });
+  auto t = get_target(args);
+  if(!t)
+    return std::unexpected(std::move(t.error()));
+  if(!*t)
+    return RuntimeValue{NaType{}};
+  auto s1 = get_req_typed<NumericType>(args, "shape1");
+  if(!s1)
+    return std::unexpected(std::move(s1.error()));
+  auto s2 = get_req_typed<NumericType>(args, "shape2");
+  if(!s2)
+    return std::unexpected(std::move(s2.error()));
+  return eval_boost_noexcept([&] {
+    return cdf(beta_distribution<NumericType, NoThrowPolicy>(**s1, **s2), **t);
+  });
 }
 [[nodiscard]] auto qbeta_fn(ArgsMap const& args) -> Expected<RuntimeValue> {
-  auto t = get_target(args); if(!t) return std::unexpected(std::move(t.error()));
-  if(!*t) return RuntimeValue{NaType{}};
-  auto s1 = get_req_typed<NumericType>(args, "shape1"); if(!s1) return std::unexpected(std::move(s1.error()));
-  auto s2 = get_req_typed<NumericType>(args, "shape2"); if(!s2) return std::unexpected(std::move(s2.error()));
-  return eval_boost_noexcept([&] { return quantile(beta_distribution<NumericType, NoThrowPolicy>(**s1, **s2), **t); });
+  auto t = get_target(args);
+  if(!t)
+    return std::unexpected(std::move(t.error()));
+  if(!*t)
+    return RuntimeValue{NaType{}};
+  auto s1 = get_req_typed<NumericType>(args, "shape1");
+  if(!s1)
+    return std::unexpected(std::move(s1.error()));
+  auto s2 = get_req_typed<NumericType>(args, "shape2");
+  if(!s2)
+    return std::unexpected(std::move(s2.error()));
+  return eval_boost_noexcept([&] {
+    return quantile(
+      beta_distribution<NumericType, NoThrowPolicy>(**s1, **s2), **t
+    );
+  });
 }
 
 // gamma distribution
 [[nodiscard]] auto dgamma_fn(ArgsMap const& args) -> Expected<RuntimeValue> {
-  auto t = get_target(args); if(!t) return std::unexpected(std::move(t.error()));
-  if(!*t) return RuntimeValue{NaType{}};
-  auto shape = get_req_typed<NumericType>(args, "shape"); if(!shape) return std::unexpected(std::move(shape.error()));
-  auto scale = get_opt_typed<NumericType>(args, "scale", 1.0); if(!scale) return std::unexpected(std::move(scale.error()));
-  return eval_boost_noexcept([&] { return pdf(gamma_distribution<NumericType, NoThrowPolicy>(**shape, *scale), **t); });
+  auto t = get_target(args);
+  if(!t)
+    return std::unexpected(std::move(t.error()));
+  if(!*t)
+    return RuntimeValue{NaType{}};
+  auto shape = get_req_typed<NumericType>(args, "shape");
+  if(!shape)
+    return std::unexpected(std::move(shape.error()));
+  auto scale = get_opt_typed<NumericType>(args, "scale", 1.0);
+  if(!scale)
+    return std::unexpected(std::move(scale.error()));
+  return eval_boost_noexcept([&] {
+    return pdf(
+      gamma_distribution<NumericType, NoThrowPolicy>(**shape, *scale), **t
+    );
+  });
 }
 [[nodiscard]] auto pgamma_fn(ArgsMap const& args) -> Expected<RuntimeValue> {
-  auto t = get_target(args); if(!t) return std::unexpected(std::move(t.error()));
-  if(!*t) return RuntimeValue{NaType{}};
-  auto shape = get_req_typed<NumericType>(args, "shape"); if(!shape) return std::unexpected(std::move(shape.error()));
-  auto scale = get_opt_typed<NumericType>(args, "scale", 1.0); if(!scale) return std::unexpected(std::move(scale.error()));
-  return eval_boost_noexcept([&] { return cdf(gamma_distribution<NumericType, NoThrowPolicy>(**shape, *scale), **t); });
+  auto t = get_target(args);
+  if(!t)
+    return std::unexpected(std::move(t.error()));
+  if(!*t)
+    return RuntimeValue{NaType{}};
+  auto shape = get_req_typed<NumericType>(args, "shape");
+  if(!shape)
+    return std::unexpected(std::move(shape.error()));
+  auto scale = get_opt_typed<NumericType>(args, "scale", 1.0);
+  if(!scale)
+    return std::unexpected(std::move(scale.error()));
+  return eval_boost_noexcept([&] {
+    return cdf(
+      gamma_distribution<NumericType, NoThrowPolicy>(**shape, *scale), **t
+    );
+  });
 }
 [[nodiscard]] auto qgamma_fn(ArgsMap const& args) -> Expected<RuntimeValue> {
-  auto t = get_target(args); if(!t) return std::unexpected(std::move(t.error()));
-  if(!*t) return RuntimeValue{NaType{}};
-  auto shape = get_req_typed<NumericType>(args, "shape"); if(!shape) return std::unexpected(std::move(shape.error()));
-  auto scale = get_opt_typed<NumericType>(args, "scale", 1.0); if(!scale) return std::unexpected(std::move(scale.error()));
-  return eval_boost_noexcept([&] { return quantile(gamma_distribution<NumericType, NoThrowPolicy>(**shape, *scale), **t); });
+  auto t = get_target(args);
+  if(!t)
+    return std::unexpected(std::move(t.error()));
+  if(!*t)
+    return RuntimeValue{NaType{}};
+  auto shape = get_req_typed<NumericType>(args, "shape");
+  if(!shape)
+    return std::unexpected(std::move(shape.error()));
+  auto scale = get_opt_typed<NumericType>(args, "scale", 1.0);
+  if(!scale)
+    return std::unexpected(std::move(scale.error()));
+  return eval_boost_noexcept([&] {
+    return quantile(
+      gamma_distribution<NumericType, NoThrowPolicy>(**shape, *scale), **t
+    );
+  });
 }
 
 // exponential distribution
 [[nodiscard]] auto dexp_fn(ArgsMap const& args) -> Expected<RuntimeValue> {
-  auto t = get_target(args); if(!t) return std::unexpected(std::move(t.error()));
-  if(!*t) return RuntimeValue{NaType{}};
-  auto rate = get_opt_typed<NumericType>(args, "rate", 1.0); if(!rate) return std::unexpected(std::move(rate.error()));
-  return eval_boost_noexcept([&] { return pdf(exponential_distribution<NumericType, NoThrowPolicy>(*rate), **t); });
+  auto t = get_target(args);
+  if(!t)
+    return std::unexpected(std::move(t.error()));
+  if(!*t)
+    return RuntimeValue{NaType{}};
+  auto rate = get_opt_typed<NumericType>(args, "rate", 1.0);
+  if(!rate)
+    return std::unexpected(std::move(rate.error()));
+  return eval_boost_noexcept([&] {
+    return pdf(
+      exponential_distribution<NumericType, NoThrowPolicy>(*rate), **t
+    );
+  });
 }
 [[nodiscard]] auto pexp_fn(ArgsMap const& args) -> Expected<RuntimeValue> {
-  auto t = get_target(args); if(!t) return std::unexpected(std::move(t.error()));
-  if(!*t) return RuntimeValue{NaType{}};
-  auto rate = get_opt_typed<NumericType>(args, "rate", 1.0); if(!rate) return std::unexpected(std::move(rate.error()));
-  return eval_boost_noexcept([&] { return cdf(exponential_distribution<NumericType, NoThrowPolicy>(*rate), **t); });
+  auto t = get_target(args);
+  if(!t)
+    return std::unexpected(std::move(t.error()));
+  if(!*t)
+    return RuntimeValue{NaType{}};
+  auto rate = get_opt_typed<NumericType>(args, "rate", 1.0);
+  if(!rate)
+    return std::unexpected(std::move(rate.error()));
+  return eval_boost_noexcept([&] {
+    return cdf(
+      exponential_distribution<NumericType, NoThrowPolicy>(*rate), **t
+    );
+  });
 }
 [[nodiscard]] auto qexp_fn(ArgsMap const& args) -> Expected<RuntimeValue> {
-  auto t = get_target(args); if(!t) return std::unexpected(std::move(t.error()));
-  if(!*t) return RuntimeValue{NaType{}};
-  auto rate = get_opt_typed<NumericType>(args, "rate", 1.0); if(!rate) return std::unexpected(std::move(rate.error()));
-  return eval_boost_noexcept([&] { return quantile(exponential_distribution<NumericType, NoThrowPolicy>(*rate), **t); });
+  auto t = get_target(args);
+  if(!t)
+    return std::unexpected(std::move(t.error()));
+  if(!*t)
+    return RuntimeValue{NaType{}};
+  auto rate = get_opt_typed<NumericType>(args, "rate", 1.0);
+  if(!rate)
+    return std::unexpected(std::move(rate.error()));
+  return eval_boost_noexcept([&] {
+    return quantile(
+      exponential_distribution<NumericType, NoThrowPolicy>(*rate), **t
+    );
+  });
 }
 
 // Weibull distribution
 [[nodiscard]] auto dweibull_fn(ArgsMap const& args) -> Expected<RuntimeValue> {
-  auto t = get_target(args); if(!t) return std::unexpected(std::move(t.error()));
-  if(!*t) return RuntimeValue{NaType{}};
-  auto shape = get_req_typed<NumericType>(args, "shape"); if(!shape) return std::unexpected(std::move(shape.error()));
-  auto scale = get_opt_typed<NumericType>(args, "scale", 1.0); if(!scale) return std::unexpected(std::move(scale.error()));
-  return eval_boost_noexcept([&] { return pdf(weibull_distribution<NumericType, NoThrowPolicy>(**shape, *scale), **t); });
+  auto t = get_target(args);
+  if(!t)
+    return std::unexpected(std::move(t.error()));
+  if(!*t)
+    return RuntimeValue{NaType{}};
+  auto shape = get_req_typed<NumericType>(args, "shape");
+  if(!shape)
+    return std::unexpected(std::move(shape.error()));
+  auto scale = get_opt_typed<NumericType>(args, "scale", 1.0);
+  if(!scale)
+    return std::unexpected(std::move(scale.error()));
+  return eval_boost_noexcept([&] {
+    return pdf(
+      weibull_distribution<NumericType, NoThrowPolicy>(**shape, *scale), **t
+    );
+  });
 }
 [[nodiscard]] auto pweibull_fn(ArgsMap const& args) -> Expected<RuntimeValue> {
-  auto t = get_target(args); if(!t) return std::unexpected(std::move(t.error()));
-  if(!*t) return RuntimeValue{NaType{}};
-  auto shape = get_req_typed<NumericType>(args, "shape"); if(!shape) return std::unexpected(std::move(shape.error()));
-  auto scale = get_opt_typed<NumericType>(args, "scale", 1.0); if(!scale) return std::unexpected(std::move(scale.error()));
-  return eval_boost_noexcept([&] { return cdf(weibull_distribution<NumericType, NoThrowPolicy>(**shape, *scale), **t); });
+  auto t = get_target(args);
+  if(!t)
+    return std::unexpected(std::move(t.error()));
+  if(!*t)
+    return RuntimeValue{NaType{}};
+  auto shape = get_req_typed<NumericType>(args, "shape");
+  if(!shape)
+    return std::unexpected(std::move(shape.error()));
+  auto scale = get_opt_typed<NumericType>(args, "scale", 1.0);
+  if(!scale)
+    return std::unexpected(std::move(scale.error()));
+  return eval_boost_noexcept([&] {
+    return cdf(
+      weibull_distribution<NumericType, NoThrowPolicy>(**shape, *scale), **t
+    );
+  });
 }
 [[nodiscard]] auto qweibull_fn(ArgsMap const& args) -> Expected<RuntimeValue> {
-  auto t = get_target(args); if(!t) return std::unexpected(std::move(t.error()));
-  if(!*t) return RuntimeValue{NaType{}};
-  auto shape = get_req_typed<NumericType>(args, "shape"); if(!shape) return std::unexpected(std::move(shape.error()));
-  auto scale = get_opt_typed<NumericType>(args, "scale", 1.0); if(!scale) return std::unexpected(std::move(scale.error()));
-  return eval_boost_noexcept([&] { return quantile(weibull_distribution<NumericType, NoThrowPolicy>(**shape, *scale), **t); });
+  auto t = get_target(args);
+  if(!t)
+    return std::unexpected(std::move(t.error()));
+  if(!*t)
+    return RuntimeValue{NaType{}};
+  auto shape = get_req_typed<NumericType>(args, "shape");
+  if(!shape)
+    return std::unexpected(std::move(shape.error()));
+  auto scale = get_opt_typed<NumericType>(args, "scale", 1.0);
+  if(!scale)
+    return std::unexpected(std::move(scale.error()));
+  return eval_boost_noexcept([&] {
+    return quantile(
+      weibull_distribution<NumericType, NoThrowPolicy>(**shape, *scale), **t
+    );
+  });
 }
 
 // logistic distribution
 [[nodiscard]] auto dlogis_fn(ArgsMap const& args) -> Expected<RuntimeValue> {
-  auto t = get_target(args); if(!t) return std::unexpected(std::move(t.error()));
-  if(!*t) return RuntimeValue{NaType{}};
-  auto loc = get_opt_typed<NumericType>(args, "location", 0.0); if(!loc) return std::unexpected(std::move(loc.error()));
-  auto scale = get_opt_typed<NumericType>(args, "scale", 1.0); if(!scale) return std::unexpected(std::move(scale.error()));
-  return eval_boost_noexcept([&] { return pdf(logistic_distribution<NumericType, NoThrowPolicy>(*loc, *scale), **t); });
+  auto t = get_target(args);
+  if(!t)
+    return std::unexpected(std::move(t.error()));
+  if(!*t)
+    return RuntimeValue{NaType{}};
+  auto loc = get_opt_typed<NumericType>(args, "location", 0.0);
+  if(!loc)
+    return std::unexpected(std::move(loc.error()));
+  auto scale = get_opt_typed<NumericType>(args, "scale", 1.0);
+  if(!scale)
+    return std::unexpected(std::move(scale.error()));
+  return eval_boost_noexcept([&] {
+    return pdf(
+      logistic_distribution<NumericType, NoThrowPolicy>(*loc, *scale), **t
+    );
+  });
 }
 [[nodiscard]] auto plogis_fn(ArgsMap const& args) -> Expected<RuntimeValue> {
-  auto t = get_target(args); if(!t) return std::unexpected(std::move(t.error()));
-  if(!*t) return RuntimeValue{NaType{}};
-  auto loc = get_opt_typed<NumericType>(args, "location", 0.0); if(!loc) return std::unexpected(std::move(loc.error()));
-  auto scale = get_opt_typed<NumericType>(args, "scale", 1.0); if(!scale) return std::unexpected(std::move(scale.error()));
-  return eval_boost_noexcept([&] { return cdf(logistic_distribution<NumericType, NoThrowPolicy>(*loc, *scale), **t); });
+  auto t = get_target(args);
+  if(!t)
+    return std::unexpected(std::move(t.error()));
+  if(!*t)
+    return RuntimeValue{NaType{}};
+  auto loc = get_opt_typed<NumericType>(args, "location", 0.0);
+  if(!loc)
+    return std::unexpected(std::move(loc.error()));
+  auto scale = get_opt_typed<NumericType>(args, "scale", 1.0);
+  if(!scale)
+    return std::unexpected(std::move(scale.error()));
+  return eval_boost_noexcept([&] {
+    return cdf(
+      logistic_distribution<NumericType, NoThrowPolicy>(*loc, *scale), **t
+    );
+  });
 }
 [[nodiscard]] auto qlogis_fn(ArgsMap const& args) -> Expected<RuntimeValue> {
-  auto t = get_target(args); if(!t) return std::unexpected(std::move(t.error()));
-  if(!*t) return RuntimeValue{NaType{}};
-  auto loc = get_opt_typed<NumericType>(args, "location", 0.0); if(!loc) return std::unexpected(std::move(loc.error()));
-  auto scale = get_opt_typed<NumericType>(args, "scale", 1.0); if(!scale) return std::unexpected(std::move(scale.error()));
-  return eval_boost_noexcept([&] { return quantile(logistic_distribution<NumericType, NoThrowPolicy>(*loc, *scale), **t); });
+  auto t = get_target(args);
+  if(!t)
+    return std::unexpected(std::move(t.error()));
+  if(!*t)
+    return RuntimeValue{NaType{}};
+  auto loc = get_opt_typed<NumericType>(args, "location", 0.0);
+  if(!loc)
+    return std::unexpected(std::move(loc.error()));
+  auto scale = get_opt_typed<NumericType>(args, "scale", 1.0);
+  if(!scale)
+    return std::unexpected(std::move(scale.error()));
+  return eval_boost_noexcept([&] {
+    return quantile(
+      logistic_distribution<NumericType, NoThrowPolicy>(*loc, *scale), **t
+    );
+  });
 }
 
 // Cauchy distribution
 [[nodiscard]] auto dcauchy_fn(ArgsMap const& args) -> Expected<RuntimeValue> {
-  auto t = get_target(args); if(!t) return std::unexpected(std::move(t.error()));
-  if(!*t) return RuntimeValue{NaType{}};
-  auto loc = get_opt_typed<NumericType>(args, "location", 0.0); if(!loc) return std::unexpected(std::move(loc.error()));
-  auto scale = get_opt_typed<NumericType>(args, "scale", 1.0); if(!scale) return std::unexpected(std::move(scale.error()));
-  return eval_boost_noexcept([&] { return pdf(cauchy_distribution<NumericType, NoThrowPolicy>(*loc, *scale), **t); });
+  auto t = get_target(args);
+  if(!t)
+    return std::unexpected(std::move(t.error()));
+  if(!*t)
+    return RuntimeValue{NaType{}};
+  auto loc = get_opt_typed<NumericType>(args, "location", 0.0);
+  if(!loc)
+    return std::unexpected(std::move(loc.error()));
+  auto scale = get_opt_typed<NumericType>(args, "scale", 1.0);
+  if(!scale)
+    return std::unexpected(std::move(scale.error()));
+  return eval_boost_noexcept([&] {
+    return pdf(
+      cauchy_distribution<NumericType, NoThrowPolicy>(*loc, *scale), **t
+    );
+  });
 }
 [[nodiscard]] auto pcauchy_fn(ArgsMap const& args) -> Expected<RuntimeValue> {
-  auto t = get_target(args); if(!t) return std::unexpected(std::move(t.error()));
-  if(!*t) return RuntimeValue{NaType{}};
-  auto loc = get_opt_typed<NumericType>(args, "location", 0.0); if(!loc) return std::unexpected(std::move(loc.error()));
-  auto scale = get_opt_typed<NumericType>(args, "scale", 1.0); if(!scale) return std::unexpected(std::move(scale.error()));
-  return eval_boost_noexcept([&] { return cdf(cauchy_distribution<NumericType, NoThrowPolicy>(*loc, *scale), **t); });
+  auto t = get_target(args);
+  if(!t)
+    return std::unexpected(std::move(t.error()));
+  if(!*t)
+    return RuntimeValue{NaType{}};
+  auto loc = get_opt_typed<NumericType>(args, "location", 0.0);
+  if(!loc)
+    return std::unexpected(std::move(loc.error()));
+  auto scale = get_opt_typed<NumericType>(args, "scale", 1.0);
+  if(!scale)
+    return std::unexpected(std::move(scale.error()));
+  return eval_boost_noexcept([&] {
+    return cdf(
+      cauchy_distribution<NumericType, NoThrowPolicy>(*loc, *scale), **t
+    );
+  });
 }
 [[nodiscard]] auto qcauchy_fn(ArgsMap const& args) -> Expected<RuntimeValue> {
-  auto t = get_target(args); if(!t) return std::unexpected(std::move(t.error()));
-  if(!*t) return RuntimeValue{NaType{}};
-  auto loc = get_opt_typed<NumericType>(args, "location", 0.0); if(!loc) return std::unexpected(std::move(loc.error()));
-  auto scale = get_opt_typed<NumericType>(args, "scale", 1.0); if(!scale) return std::unexpected(std::move(scale.error()));
-  return eval_boost_noexcept([&] { return quantile(cauchy_distribution<NumericType, NoThrowPolicy>(*loc, *scale), **t); });
+  auto t = get_target(args);
+  if(!t)
+    return std::unexpected(std::move(t.error()));
+  if(!*t)
+    return RuntimeValue{NaType{}};
+  auto loc = get_opt_typed<NumericType>(args, "location", 0.0);
+  if(!loc)
+    return std::unexpected(std::move(loc.error()));
+  auto scale = get_opt_typed<NumericType>(args, "scale", 1.0);
+  if(!scale)
+    return std::unexpected(std::move(scale.error()));
+  return eval_boost_noexcept([&] {
+    return quantile(
+      cauchy_distribution<NumericType, NoThrowPolicy>(*loc, *scale), **t
+    );
+  });
 }
 
 // log-normal distribution
 [[nodiscard]] auto dlnorm_fn(ArgsMap const& args) -> Expected<RuntimeValue> {
-  auto t = get_target(args); if(!t) return std::unexpected(std::move(t.error()));
-  if(!*t) return RuntimeValue{NaType{}};
-  auto meanlog = get_opt_typed<NumericType>(args, "meanlog", 0.0); if(!meanlog) return std::unexpected(std::move(meanlog.error()));
-  auto sdlog = get_opt_typed<NumericType>(args, "sdlog", 1.0); if(!sdlog) return std::unexpected(std::move(sdlog.error()));
-  return eval_boost_noexcept([&] { return pdf(lognormal_distribution<NumericType, NoThrowPolicy>(*meanlog, *sdlog), **t); });
+  auto t = get_target(args);
+  if(!t)
+    return std::unexpected(std::move(t.error()));
+  if(!*t)
+    return RuntimeValue{NaType{}};
+  auto meanlog = get_opt_typed<NumericType>(args, "meanlog", 0.0);
+  if(!meanlog)
+    return std::unexpected(std::move(meanlog.error()));
+  auto sdlog = get_opt_typed<NumericType>(args, "sdlog", 1.0);
+  if(!sdlog)
+    return std::unexpected(std::move(sdlog.error()));
+  return eval_boost_noexcept([&] {
+    return pdf(
+      lognormal_distribution<NumericType, NoThrowPolicy>(*meanlog, *sdlog), **t
+    );
+  });
 }
 [[nodiscard]] auto plnorm_fn(ArgsMap const& args) -> Expected<RuntimeValue> {
-  auto t = get_target(args); if(!t) return std::unexpected(std::move(t.error()));
-  if(!*t) return RuntimeValue{NaType{}};
-  auto meanlog = get_opt_typed<NumericType>(args, "meanlog", 0.0); if(!meanlog) return std::unexpected(std::move(meanlog.error()));
-  auto sdlog = get_opt_typed<NumericType>(args, "sdlog", 1.0); if(!sdlog) return std::unexpected(std::move(sdlog.error()));
-  return eval_boost_noexcept([&] { return cdf(lognormal_distribution<NumericType, NoThrowPolicy>(*meanlog, *sdlog), **t); });
+  auto t = get_target(args);
+  if(!t)
+    return std::unexpected(std::move(t.error()));
+  if(!*t)
+    return RuntimeValue{NaType{}};
+  auto meanlog = get_opt_typed<NumericType>(args, "meanlog", 0.0);
+  if(!meanlog)
+    return std::unexpected(std::move(meanlog.error()));
+  auto sdlog = get_opt_typed<NumericType>(args, "sdlog", 1.0);
+  if(!sdlog)
+    return std::unexpected(std::move(sdlog.error()));
+  return eval_boost_noexcept([&] {
+    return cdf(
+      lognormal_distribution<NumericType, NoThrowPolicy>(*meanlog, *sdlog), **t
+    );
+  });
 }
 [[nodiscard]] auto qlnorm_fn(ArgsMap const& args) -> Expected<RuntimeValue> {
-  auto t = get_target(args); if(!t) return std::unexpected(std::move(t.error()));
-  if(!*t) return RuntimeValue{NaType{}};
-  auto meanlog = get_opt_typed<NumericType>(args, "meanlog", 0.0); if(!meanlog) return std::unexpected(std::move(meanlog.error()));
-  auto sdlog = get_opt_typed<NumericType>(args, "sdlog", 1.0); if(!sdlog) return std::unexpected(std::move(sdlog.error()));
-  return eval_boost_noexcept([&] { return quantile(lognormal_distribution<NumericType, NoThrowPolicy>(*meanlog, *sdlog), **t); });
+  auto t = get_target(args);
+  if(!t)
+    return std::unexpected(std::move(t.error()));
+  if(!*t)
+    return RuntimeValue{NaType{}};
+  auto meanlog = get_opt_typed<NumericType>(args, "meanlog", 0.0);
+  if(!meanlog)
+    return std::unexpected(std::move(meanlog.error()));
+  auto sdlog = get_opt_typed<NumericType>(args, "sdlog", 1.0);
+  if(!sdlog)
+    return std::unexpected(std::move(sdlog.error()));
+  return eval_boost_noexcept([&] {
+    return quantile(
+      lognormal_distribution<NumericType, NoThrowPolicy>(*meanlog, *sdlog), **t
+    );
+  });
 }
 
 // Laplace distribution
 [[nodiscard]] auto dlaplace_fn(ArgsMap const& args) -> Expected<RuntimeValue> {
-  auto t = get_target(args); if(!t) return std::unexpected(std::move(t.error()));
-  if(!*t) return RuntimeValue{NaType{}};
-  auto loc = get_opt_typed<NumericType>(args, "location", 0.0); if(!loc) return std::unexpected(std::move(loc.error()));
-  auto scale = get_opt_typed<NumericType>(args, "scale", 1.0); if(!scale) return std::unexpected(std::move(scale.error()));
-  return eval_boost_noexcept([&] { return pdf(laplace_distribution<NumericType, NoThrowPolicy>(*loc, *scale), **t); });
+  auto t = get_target(args);
+  if(!t)
+    return std::unexpected(std::move(t.error()));
+  if(!*t)
+    return RuntimeValue{NaType{}};
+  auto loc = get_opt_typed<NumericType>(args, "location", 0.0);
+  if(!loc)
+    return std::unexpected(std::move(loc.error()));
+  auto scale = get_opt_typed<NumericType>(args, "scale", 1.0);
+  if(!scale)
+    return std::unexpected(std::move(scale.error()));
+  return eval_boost_noexcept([&] {
+    return pdf(
+      laplace_distribution<NumericType, NoThrowPolicy>(*loc, *scale), **t
+    );
+  });
 }
 [[nodiscard]] auto plaplace_fn(ArgsMap const& args) -> Expected<RuntimeValue> {
-  auto t = get_target(args); if(!t) return std::unexpected(std::move(t.error()));
-  if(!*t) return RuntimeValue{NaType{}};
-  auto loc = get_opt_typed<NumericType>(args, "location", 0.0); if(!loc) return std::unexpected(std::move(loc.error()));
-  auto scale = get_opt_typed<NumericType>(args, "scale", 1.0); if(!scale) return std::unexpected(std::move(scale.error()));
-  return eval_boost_noexcept([&] { return cdf(laplace_distribution<NumericType, NoThrowPolicy>(*loc, *scale), **t); });
+  auto t = get_target(args);
+  if(!t)
+    return std::unexpected(std::move(t.error()));
+  if(!*t)
+    return RuntimeValue{NaType{}};
+  auto loc = get_opt_typed<NumericType>(args, "location", 0.0);
+  if(!loc)
+    return std::unexpected(std::move(loc.error()));
+  auto scale = get_opt_typed<NumericType>(args, "scale", 1.0);
+  if(!scale)
+    return std::unexpected(std::move(scale.error()));
+  return eval_boost_noexcept([&] {
+    return cdf(
+      laplace_distribution<NumericType, NoThrowPolicy>(*loc, *scale), **t
+    );
+  });
 }
 [[nodiscard]] auto qlaplace_fn(ArgsMap const& args) -> Expected<RuntimeValue> {
-  auto t = get_target(args); if(!t) return std::unexpected(std::move(t.error()));
-  if(!*t) return RuntimeValue{NaType{}};
-  auto loc = get_opt_typed<NumericType>(args, "location", 0.0); if(!loc) return std::unexpected(std::move(loc.error()));
-  auto scale = get_opt_typed<NumericType>(args, "scale", 1.0); if(!scale) return std::unexpected(std::move(scale.error()));
-  return eval_boost_noexcept([&] { return quantile(laplace_distribution<NumericType, NoThrowPolicy>(*loc, *scale), **t); });
+  auto t = get_target(args);
+  if(!t)
+    return std::unexpected(std::move(t.error()));
+  if(!*t)
+    return RuntimeValue{NaType{}};
+  auto loc = get_opt_typed<NumericType>(args, "location", 0.0);
+  if(!loc)
+    return std::unexpected(std::move(loc.error()));
+  auto scale = get_opt_typed<NumericType>(args, "scale", 1.0);
+  if(!scale)
+    return std::unexpected(std::move(scale.error()));
+  return eval_boost_noexcept([&] {
+    return quantile(
+      laplace_distribution<NumericType, NoThrowPolicy>(*loc, *scale), **t
+    );
+  });
 }
 
 [[nodiscard]] auto digamma_fn(ArgsMap const& args) -> Expected<RuntimeValue> {
-  auto t = get_target(args); if(!t) return std::unexpected(std::move(t.error()));
-  if(!*t) return RuntimeValue{NaType{}};
+  auto t = get_target(args);
+  if(!t)
+    return std::unexpected(std::move(t.error()));
+  if(!*t)
+    return RuntimeValue{NaType{}};
   return eval_boost_noexcept([&] { return digamma(**t, NoThrowPolicy{}); });
 }
 [[nodiscard]] auto trigamma_fn(ArgsMap const& args) -> Expected<RuntimeValue> {
-  auto t = get_target(args); if(!t) return std::unexpected(std::move(t.error()));
-  if(!*t) return RuntimeValue{NaType{}};
+  auto t = get_target(args);
+  if(!t)
+    return std::unexpected(std::move(t.error()));
+  if(!*t)
+    return RuntimeValue{NaType{}};
   return eval_boost_noexcept([&] { return trigamma(**t, NoThrowPolicy{}); });
 }
 [[nodiscard]] auto beta_func_fn(ArgsMap const& args) -> Expected<RuntimeValue> {
-  auto a = get_req_typed<NumericType>(args, "a"); if(!a) return std::unexpected(std::move(a.error()));
-  auto b = get_req_typed<NumericType>(args, "b"); if(!b) return std::unexpected(std::move(b.error()));
+  auto a = get_req_typed<NumericType>(args, "a");
+  if(!a)
+    return std::unexpected(std::move(a.error()));
+  auto b = get_req_typed<NumericType>(args, "b");
+  if(!b)
+    return std::unexpected(std::move(b.error()));
   return eval_boost_noexcept([&] { return beta(**a, **b, NoThrowPolicy{}); });
 }
 [[nodiscard]] auto zeta_fn(ArgsMap const& args) -> Expected<RuntimeValue> {
-  auto t = get_target(args); if(!t) return std::unexpected(std::move(t.error()));
-  if(!*t) return RuntimeValue{NaType{}};
+  auto t = get_target(args);
+  if(!t)
+    return std::unexpected(std::move(t.error()));
+  if(!*t)
+    return RuntimeValue{NaType{}};
   return eval_boost_noexcept([&] { return zeta(**t, NoThrowPolicy{}); });
 }
 
@@ -546,7 +1014,8 @@ export namespace state::builtins::stats {
   if(ext->poisoned_by_na || ext->values.empty())
     return RuntimeValue{NaType{}};
 
-  NumericType const sum = std::accumulate(ext->values.begin(), ext->values.end(), 0.0);
+  NumericType const sum =
+    std::accumulate(ext->values.begin(), ext->values.end(), 0.0);
   return RuntimeValue{sum / static_cast<NumericType>(ext->values.size())};
 }
 
@@ -574,8 +1043,8 @@ export namespace state::builtins::stats {
     return RuntimeValue{NaType{}};
 
   auto const& vec = ext->values;
-  NumericType const mean =
-    std::accumulate(vec.begin(), vec.end(), 0.0) / static_cast<NumericType>(vec.size());
+  NumericType const mean = std::accumulate(vec.begin(), vec.end(), 0.0) /
+                           static_cast<NumericType>(vec.size());
   NumericType const sq_sum = std::accumulate(
     vec.begin(), vec.end(), 0.0, [mean](double acc, double val) {
       return acc + (val - mean) * (val - mean);
@@ -618,6 +1087,7 @@ export namespace state::builtins::stats {
     return RuntimeValue{NaType{}};
   if(ext->values.empty())
     return RuntimeValue{0.0};
-  return RuntimeValue{std::accumulate(ext->values.begin(), ext->values.end(), 0.0)};
+  return RuntimeValue{
+    std::accumulate(ext->values.begin(), ext->values.end(), 0.0)};
 }
 } // namespace state::builtins::stats

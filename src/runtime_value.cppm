@@ -11,7 +11,8 @@ export namespace state::runtime_value {
 // transparent lookup
 struct StringHash {
   using is_transparent = void;
-  [[nodiscard]] auto operator()(std::string_view sv) const noexcept -> std::size_t {
+  [[nodiscard]] auto operator()(std::string_view sv) const noexcept
+    -> std::size_t {
     return std::hash<std::string_view>{}(sv);
   }
 };
@@ -89,15 +90,12 @@ class RuntimeError {
   std::unique_ptr<Payload> payload_;
 
  public:
-  RuntimeError(
-    ErrorCode code, std::source_location loc, std::string message
-  )
+  RuntimeError(ErrorCode code, std::source_location loc, std::string message)
       : payload_{std::make_unique<Payload>(code, loc, std::move(message))} {}
 
   RuntimeError(RuntimeError const& other)
-      : payload_{
-          other.payload_ ? std::make_unique<Payload>(*other.payload_) : nullptr
-        } {}
+      : payload_{other.payload_ ? std::make_unique<Payload>(*other.payload_)
+                                : nullptr} {}
 
   auto operator=(RuntimeError const& other) -> RuntimeError& {
     if(this != &other) {
@@ -160,11 +158,13 @@ template <typename... Args>
   FormatWithLoc<std::type_identity_t<Args>...> fmt_loc,
   Args&&... fmt_args
 ) -> std::unexpected<RuntimeError> {
-  return std::unexpected(RuntimeError{
-    code,
-    fmt_loc.loc,
-    std::format(fmt_loc.fmt, std::forward<Args>(fmt_args)...),
-  });
+  return std::unexpected(
+    RuntimeError{
+      code,
+      fmt_loc.loc,
+      std::format(fmt_loc.fmt, std::forward<Args>(fmt_args)...),
+    }
+  );
 }
 
 // used when std::source_location is passed explicitly
@@ -175,11 +175,13 @@ template <typename... Args>
   std::format_string<Args...> fmt_str,
   Args&&... fmt_args
 ) -> std::unexpected<RuntimeError> {
-  return std::unexpected(RuntimeError{
-    code,
-    loc,
-    std::format(fmt_str, std::forward<Args>(fmt_args)...),
-  });
+  return std::unexpected(
+    RuntimeError{
+      code,
+      loc,
+      std::format(fmt_str, std::forward<Args>(fmt_args)...),
+    }
+  );
 }
 
 [[nodiscard]] constexpr auto src(

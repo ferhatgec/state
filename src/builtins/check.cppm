@@ -31,7 +31,8 @@ export namespace state::builtins::check {
   return is_type_fn<NaType>(args);
 }
 
-[[nodiscard]] auto is_numeric_fn(ArgsMap const& args) -> Expected<RuntimeValue> {
+[[nodiscard]] auto is_numeric_fn(ArgsMap const& args)
+  -> Expected<RuntimeValue> {
   return is_type_fn<NumericType>(args);
 }
 

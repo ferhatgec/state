@@ -47,7 +47,7 @@ export namespace state::builtins::io {
 
     auto const& row = row_res.value();
 
-    for(auto col_idx{0UZ}; col_idx < headers.size(); ++col_idx) {
+    for(auto col_idx = 0UZ; col_idx < headers.size(); ++col_idx) {
       auto const field_opt = row.field(col_idx);
 
       if(!field_opt.has_value()) {
@@ -70,9 +70,8 @@ export namespace state::builtins::io {
         columns_data[col_idx].emplace_back(NaType{});
       } else {
         double val{};
-        auto const [ptr, ec] = std::from_chars(
-          cell_sv.data(), cell_sv.data() + cell_sv.size(), val
-        );
+        auto const [ptr, ec] =
+          std::from_chars(cell_sv.data(), cell_sv.data() + cell_sv.size(), val);
         if(ec == std::errc{} && ptr == cell_sv.data() + cell_sv.size()) {
           columns_data[col_idx].emplace_back(val);
         } else {
@@ -83,8 +82,10 @@ export namespace state::builtins::io {
     }
   }
 
-  for(auto i{0UZ}; i < headers.size(); ++i) {
-    if(auto res = df->add_column(headers[i], std::move(columns_data[i])); !res) {
+  for(auto i = 0UZ; i < headers.size(); ++i) {
+    if(
+      auto res = df->add_column(headers[i], std::move(columns_data[i])); !res
+    ) {
       return std::unexpected(std::move(res.error()));
     }
   }

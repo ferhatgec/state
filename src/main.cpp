@@ -349,5 +349,49 @@ auto main([[maybe_unused]] int argc, [[maybe_unused]] char* argv[]) -> int {
 
     run(utils_code);
   }
+
+  {
+    std::string_view vectorization_code = R"(
+    state TestVectorization(start: bool) @ dict {
+      let x: array = seq(start = -2.0, end = 5.0, step = 1.0);
+      print("x                  : %", formats=array(x));
+
+      # scalar - array arithmetic
+      let y: array = (x * 2.0) + 10.0;
+      print("2*x + 10           : %", formats=array(y));
+
+      # array + array
+      print("x + y              : %", formats=array(x + y));
+
+      # boolean mask and combined filtering
+      let mask: array = (x > 0.0) and (x <= 3.0);
+      print("0 < x <= 3 mask    : %", formats=array(mask));
+
+      # filtered array from boolean mask
+      let filtered: array = get(input = x, indices = mask);
+      print("Filtered x         : %", formats=array(filtered));
+
+      let clamped: array = copy(input = x);
+      set(input = clamped, indices = clamped < 0.0, to = 0.0);
+      print("Clamped (x < 0 -> 0): %", formats=array(clamped));
+
+      # string vectorization
+      let cities: array = array("Ankara", "Istanbul", "Izmir");
+      print("Prefixed cities    : %", formats=array("TR_" + cities));
+      print("Is Istanbul?       : %", formats=array(cities == "Istanbul"));
+
+      let M: matrix = matrix(rows = 2.0, cols = 2.0, value = 4.0);
+      print("M * 3 + 1:\n%", formats=array((M * 3.0) + 1.0));
+
+      return dict(ok = true);
+    };
+
+    pipeline VectorFlow {
+      Out <- true -> TestVectorization -> Return;
+    };
+    )";
+
+    run(vectorization_code);
+  }
   return 0;
 }

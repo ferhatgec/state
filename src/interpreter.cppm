@@ -2,6 +2,8 @@
 // Copyright (c) 2026 Ferhat Geçdoğan.
 // This file is part of statE.
 //
+module;
+#include <Eigen/Dense>
 export module interpreter;
 
 import std;
@@ -15,6 +17,7 @@ import state;
 using namespace state::parser;
 using namespace state::runtime_value;
 using namespace state::builtins;
+using namespace state::tokenizer;
 
 export namespace state::interpreter {
 class Environment {
@@ -195,6 +198,427 @@ class Interpreter {
   }
 
  private:
+  [[nodiscard]] static auto runtime_type_name(RuntimeValue const& v) noexcept
+    -> std::string_view {
+    return std::visit(
+      [](auto&& arg) -> std::string_view {
+        return type_name_of<std::decay_t<decltype(arg)>>();
+      },
+      v
+    );
+  }
+
+  [[nodiscard]] static auto apply_numeric_op(
+    TokenType op, NumericType l, NumericType r
+  ) -> Expected<RuntimeValue> {
+    switch(op) {
+      case TokenType::OpPlus:
+        return RuntimeValue{l + r};
+      case TokenType::OpMinus:
+        return RuntimeValue{l - r};
+      case TokenType::OpMultiply:
+        return RuntimeValue{l * r};
+      case TokenType::OpDivide:
+        return (r == 0.0) ? RuntimeValue{NaType{}} : RuntimeValue{l / r};
+      case TokenType::OpModulo:
+        return (r == 0.0) ? RuntimeValue{NaType{}}
+                          : RuntimeValue{std::fmod(l, r)};
+      case TokenType::OpPower:
+        return RuntimeValue{std::pow(l, r)};
+      case TokenType::OpGreater:
+        return RuntimeValue{l > r};
+      case TokenType::OpLess:
+        return RuntimeValue{l < r};
+      case TokenType::OpGreaterEqual:
+        return RuntimeValue{l >= r};
+      case TokenType::OpLessEqual:
+        return RuntimeValue{l <= r};
+      case TokenType::OpEqual:
+        return RuntimeValue{l == r};
+      case TokenType::OpNotEqual:
+        return RuntimeValue{l != r};
+      default:
+        return make_error(
+          ErrorCode::UnsupportedOperator,
+          "unsupported operator '{}' for numeric operands.",
+          to_string(op)
+        );
+    }
+  }
+
+  // unary operations with vector/matrix broadcasting and NA propagation
+  [[nodiscard]] static auto eval_unary_val(
+    Token const& op, RuntimeValue const& val
+  ) -> Expected<RuntimeValue> {
+    if(std::holds_alternative<NaType>(val)) {
+      if(op.type == TokenType::OpMinus || op.type == TokenType::KwNot)
+        return RuntimeValue{NaType{}};
+    }
+
+    if(auto const* arr = std::get_if<ArrayType>(&val)) {
+      auto res_arr = std::make_shared<data_structs::Array>();
+      for(auto const& elem : (*arr)->get_vec()) {
+        auto elem_res = eval_unary_val(op, elem);
+        if(!elem_res)
+          return elem_res;
+        res_arr->push(std::move(*elem_res));
+      }
+      return RuntimeValue{std::move(res_arr)};
+    }
+
+    if(op.type == TokenType::OpMinus) {
+      if(auto const* n = std::get_if<NumericType>(&val))
+        return RuntimeValue{-*n};
+      if(auto const* m = std::get_if<MatrixType>(&val))
+        return RuntimeValue{std::make_shared<Eigen::MatrixXd>(-(**m))};
+
+      return make_error(
+        ErrorCode::InvalidArgumentType,
+        "unary '-' requires numeric, array, or matrix operand, but got '{}'.",
+        runtime_type_name(val)
+      );
+    }
+
+    if(op.type == TokenType::KwNot) {
+      if(auto const* b = std::get_if<BooleanType>(&val))
+        return RuntimeValue{!*b};
+
+      return make_error(
+        ErrorCode::InvalidArgumentType,
+        "unary 'not' requires bool or bool array operand, but got '{}'.",
+        runtime_type_name(val)
+      );
+    }
+
+    return make_error(
+      ErrorCode::UnsupportedOperator,
+      "unsupported unary operator '{}'.",
+      op.spelling
+    );
+  }
+
+  // binary operations with strict typing
+  // (implicit promotion prohibited)
+  [[nodiscard]] static auto eval_binary_val(
+    Token const& op, RuntimeValue const& left, RuntimeValue const& right
+  ) -> Expected<RuntimeValue> {
+    // array broadcasting (array op array, array op scalar, scalar op array)
+    auto const* l_arr = std::get_if<ArrayType>(&left);
+    auto const* r_arr = std::get_if<ArrayType>(&right);
+
+    if(l_arr && r_arr) {
+      auto const& l_vec = (*l_arr)->get_vec();
+      auto const& r_vec = (*r_arr)->get_vec();
+      if(l_vec.size() != r_vec.size()) {
+        return make_error(
+          ErrorCode::DimensionMismatch,
+          "array lengths must match for element-wise '{}' ({} vs {}).",
+          op.spelling,
+          l_vec.size(),
+          r_vec.size()
+        );
+      }
+      auto res_arr = std::make_shared<data_structs::Array>();
+      for(auto i = 0UZ; i < l_vec.size(); ++i) {
+        auto elem_res = eval_binary_val(op, l_vec[i], r_vec[i]);
+        if(!elem_res)
+          return elem_res;
+        res_arr->push(std::move(*elem_res));
+      }
+      return RuntimeValue{std::move(res_arr)};
+    }
+
+    if(l_arr && !r_arr) {
+      // do not allow array op matrix or array op dataframe/dict/lambda
+      if(
+        std::holds_alternative<MatrixType>(right) ||
+        std::holds_alternative<DataFrameType>(right) ||
+        std::holds_alternative<DictType>(right) ||
+        std::holds_alternative<LambdaType>(right)
+      ) {
+        return make_error(
+          ErrorCode::InvalidArgumentType,
+          "operator '{}' is not supported between 'array' and '{}'.",
+          op.spelling,
+          runtime_type_name(right)
+        );
+      }
+      auto const& l_vec = (*l_arr)->get_vec();
+      auto res_arr = std::make_shared<data_structs::Array>();
+      for(auto const& elem : l_vec) {
+        auto elem_res = eval_binary_val(op, elem, right);
+        if(!elem_res)
+          return elem_res;
+        res_arr->push(std::move(*elem_res));
+      }
+      return RuntimeValue{std::move(res_arr)};
+    }
+
+    if(!l_arr && r_arr) {
+      if(
+        std::holds_alternative<MatrixType>(left) ||
+        std::holds_alternative<DataFrameType>(left) ||
+        std::holds_alternative<DictType>(left) ||
+        std::holds_alternative<LambdaType>(left)
+      ) {
+        return make_error(
+          ErrorCode::InvalidArgumentType,
+          "operator '{}' is not supported between '{}' and 'array'.",
+          op.spelling,
+          runtime_type_name(left)
+        );
+      }
+      auto const& r_vec = (*r_arr)->get_vec();
+      auto res_arr = std::make_shared<data_structs::Array>();
+      for(auto const& elem : r_vec) {
+        auto elem_res = eval_binary_val(op, left, elem);
+        if(!elem_res)
+          return elem_res;
+        res_arr->push(std::move(*elem_res));
+      }
+      return RuntimeValue{std::move(res_arr)};
+    }
+
+    // matrix operations
+    // (matrix op matrix, matrix op numeric, numeric op matrix)
+    auto const* l_mat = std::get_if<MatrixType>(&left);
+    auto const* r_mat = std::get_if<MatrixType>(&right);
+
+    if(l_mat && r_mat) {
+      auto const& lm = **l_mat;
+      auto const& rm = **r_mat;
+      if(lm.rows() != rm.rows() || lm.cols() != rm.cols()) {
+        return make_error(
+          ErrorCode::DimensionMismatch,
+          "matrix dimensions must agree for '{}' ({}x{} vs {}x{}).",
+          op.spelling,
+          lm.rows(),
+          lm.cols(),
+          rm.rows(),
+          rm.cols()
+        );
+      }
+      switch(op.type) {
+        case TokenType::OpPlus:
+          return RuntimeValue{std::make_shared<Eigen::MatrixXd>(lm + rm)};
+        case TokenType::OpMinus:
+          return RuntimeValue{std::make_shared<Eigen::MatrixXd>(lm - rm)};
+        case TokenType::OpMultiply:
+          return RuntimeValue{
+            std::make_shared<Eigen::MatrixXd>(lm.cwiseProduct(rm))};
+        case TokenType::OpDivide:
+          return RuntimeValue{
+            std::make_shared<Eigen::MatrixXd>(lm.cwiseQuotient(rm))};
+        case TokenType::OpModulo:
+          return RuntimeValue{std::make_shared<Eigen::MatrixXd>(lm.binaryExpr(
+            rm, [](double a, double b) { return std::fmod(a, b); }
+          ))};
+        case TokenType::OpPower:
+          return RuntimeValue{std::make_shared<Eigen::MatrixXd>(
+            lm.binaryExpr(rm, [](double a, double b) { return std::pow(a, b); })
+          )};
+        case TokenType::OpEqual:
+          return RuntimeValue{BooleanType{lm == rm}};
+        case TokenType::OpNotEqual:
+          return RuntimeValue{BooleanType{lm != rm}};
+        default:
+          return make_error(
+            ErrorCode::UnsupportedOperator,
+            "operator '{}' is not supported between matrices.",
+            op.spelling
+          );
+      }
+    }
+
+    if(l_mat && std::holds_alternative<NumericType>(right)) {
+      auto const& lm = **l_mat;
+      double const s = std::get<NumericType>(right);
+      switch(op.type) {
+        case TokenType::OpPlus:
+          return RuntimeValue{
+            std::make_shared<Eigen::MatrixXd>((lm.array() + s).matrix())};
+        case TokenType::OpMinus:
+          return RuntimeValue{
+            std::make_shared<Eigen::MatrixXd>((lm.array() - s).matrix())};
+        case TokenType::OpMultiply:
+          return RuntimeValue{std::make_shared<Eigen::MatrixXd>(lm * s)};
+        case TokenType::OpDivide:
+          if(s == 0.0) {
+            return make_error(
+              ErrorCode::InvalidArgumentValue, "matrix division by zero."
+            );
+          }
+          return RuntimeValue{std::make_shared<Eigen::MatrixXd>(lm / s)};
+        case TokenType::OpModulo:
+          if(s == 0.0) {
+            return make_error(
+              ErrorCode::InvalidArgumentValue, "matrix modulo by zero."
+            );
+          }
+          return RuntimeValue{std::make_shared<Eigen::MatrixXd>(
+            lm.unaryExpr([s](double a) { return std::fmod(a, s); })
+          )};
+        case TokenType::OpPower:
+          return RuntimeValue{
+            std::make_shared<Eigen::MatrixXd>(lm.array().pow(s).matrix())};
+        default:
+          return make_error(
+            ErrorCode::UnsupportedOperator,
+            "operator '{}' is not supported between 'matrix' and 'numeric'.",
+            op.spelling
+          );
+      }
+    }
+
+    if(std::holds_alternative<NumericType>(left) && r_mat) {
+      double const s = std::get<NumericType>(left);
+      auto const& rm = **r_mat;
+      switch(op.type) {
+        case TokenType::OpPlus:
+          return RuntimeValue{
+            std::make_shared<Eigen::MatrixXd>((s + rm.array()).matrix())};
+        case TokenType::OpMinus:
+          return RuntimeValue{
+            std::make_shared<Eigen::MatrixXd>((s - rm.array()).matrix())};
+        case TokenType::OpMultiply:
+          return RuntimeValue{std::make_shared<Eigen::MatrixXd>(s * rm)};
+        case TokenType::OpDivide:
+          return RuntimeValue{
+            std::make_shared<Eigen::MatrixXd>((s / rm.array()).matrix())};
+        case TokenType::OpModulo:
+          return RuntimeValue{std::make_shared<Eigen::MatrixXd>(
+            rm.unaryExpr([s](double b) { return std::fmod(s, b); })
+          )};
+        case TokenType::OpPower:
+          return RuntimeValue{std::make_shared<Eigen::MatrixXd>(
+            rm.unaryExpr([s](double b) { return std::pow(s, b); })
+          )};
+        default:
+          return make_error(
+            ErrorCode::UnsupportedOperator,
+            "operator '{}' is not supported between 'numeric' and 'matrix'.",
+            op.spelling
+          );
+      }
+    }
+
+    // boolean & Kleene three valued logic ('and', 'or', '==', '!=')
+    auto const* lb = std::get_if<BooleanType>(&left);
+    auto const* rb = std::get_if<BooleanType>(&right);
+    bool const l_na = std::holds_alternative<NaType>(left);
+    bool const r_na = std::holds_alternative<NaType>(right);
+
+    if(op.type == TokenType::KwAnd || op.type == TokenType::KwOr) {
+      if(lb && rb) {
+        return RuntimeValue{op.type == TokenType::KwAnd ? (*lb && *rb)
+                                                        : (*lb || *rb)};
+      }
+      // Kleene three valued logic with NA
+      // (only when the other operand is bool or na)
+      if((lb || l_na) && (rb || r_na)) {
+        if(op.type == TokenType::KwAnd) {
+          if((lb && !*lb) || (rb && !*rb))
+            return RuntimeValue{false}; // false and na == false
+          return RuntimeValue{NaType{}};
+        }
+        if(op.type == TokenType::KwOr) {
+          if((lb && *lb) || (rb && *rb))
+            return RuntimeValue{true}; // true or na == true
+          return RuntimeValue{NaType{}};
+        }
+      }
+      return make_error(
+        ErrorCode::InvalidArgumentType,
+        "logical operator '{}' requires 'bool' operands, but got '{}' and "
+        "'{}'.",
+        op.spelling,
+        runtime_type_name(left),
+        runtime_type_name(right)
+      );
+    }
+
+    if(lb && rb) {
+      if(op.type == TokenType::OpEqual)
+        return RuntimeValue{*lb == *rb};
+      if(op.type == TokenType::OpNotEqual)
+        return RuntimeValue{*lb != *rb};
+      return make_error(
+        ErrorCode::InvalidArgumentType,
+        "operator '{}' is not supported between 'bool' operands.",
+        op.spelling
+      );
+    }
+
+    // string operations (strictly string op string only to prevent promotion)
+    // promotion is mostly prohibited because it may result in such
+    // problems where language does unwanted things resulting in
+    // strict type checking errors or losing information.
+    auto const* ls = std::get_if<StringType>(&left);
+    auto const* rs = std::get_if<StringType>(&right);
+    if(ls && rs) {
+      switch(op.type) {
+        case TokenType::OpPlus:
+          return RuntimeValue{*ls + *rs};
+        case TokenType::OpEqual:
+          return RuntimeValue{*ls == *rs};
+        case TokenType::OpNotEqual:
+          return RuntimeValue{*ls != *rs};
+        case TokenType::OpLess:
+          return RuntimeValue{*ls < *rs};
+        case TokenType::OpGreater:
+          return RuntimeValue{*ls > *rs};
+        case TokenType::OpLessEqual:
+          return RuntimeValue{*ls <= *rs};
+        case TokenType::OpGreaterEqual:
+          return RuntimeValue{*ls >= *rs};
+        default:
+          return make_error(
+            ErrorCode::UnsupportedOperator,
+            "operator '{}' is not supported between 'string' operands.",
+            op.spelling
+          );
+      }
+    }
+
+    // numeric & na propagation
+    auto const* ln = std::get_if<NumericType>(&left);
+    auto const* rn = std::get_if<NumericType>(&right);
+
+    if(ln && rn) {
+      return apply_numeric_op(op.type, *ln, *rn);
+    }
+
+    // propagate na only when paired with numeric or na
+    // (or == / != with bool/string)
+    if(l_na && r_na) {
+      return RuntimeValue{NaType{}};
+    }
+    if((ln && r_na) || (l_na && rn)) {
+      return RuntimeValue{NaType{}};
+    }
+    if(
+      ((ls && r_na) || (l_na && rs) || (lb && r_na) || (l_na && rb)) &&
+      (op.type == TokenType::OpEqual || op.type == TokenType::OpNotEqual)
+    ) {
+      return RuntimeValue{NaType{}};
+    }
+
+    // everything else
+    // (e.g.,
+    //   string + numeric
+    //   numeric + string,
+    //   bool + numeric
+    // ) is strictly forbidden!
+    return make_error(
+      ErrorCode::InvalidArgumentType,
+      "operator '{}' is not supported between '{}' and '{}' (implicit type "
+      "promotion is forbidden).",
+      op.spelling,
+      runtime_type_name(left),
+      runtime_type_name(right)
+    );
+  }
+
   [[nodiscard]] auto execute_pipeline(PipelineDecl const& pipeline)
     -> Expected<void> {
     std::println("\n[pipeline {}]", pipeline.name);
@@ -246,7 +670,8 @@ class Interpreter {
         if(!user_state) {
           return make_error(
             ErrorCode::InvalidStateCall,
-            "pipeline '{}' tried to call '{}' which is not a user-defined state.",
+            "pipeline '{}' tried to call '{}' which is not a user-defined "
+            "state.",
             pipeline.name,
             state_name
           );
@@ -364,72 +789,7 @@ class Interpreter {
     if(!right_res)
       return right_res;
 
-    auto const& left = *left_res;
-    auto const& right = *right_res;
-
-    if(expr->op.type == TokenType::KwAnd || expr->op.type == TokenType::KwOr) {
-      auto const* lb = std::get_if<BooleanType>(&left);
-      auto const* rb = std::get_if<BooleanType>(&right);
-      if(!lb || !rb) {
-        return make_error(
-          ErrorCode::InvalidArgumentType,
-          "logical operator '{}' requires boolean operands.",
-          expr->op.spelling
-        );
-      }
-      return RuntimeValue{
-        expr->op.type == TokenType::KwAnd ? (*lb && *rb) : (*lb || *rb)
-      };
-    }
-
-    auto const* ln = std::get_if<NumericType>(&left);
-    auto const* rn = std::get_if<NumericType>(&right);
-    if(!ln || !rn) {
-      return make_error(
-        ErrorCode::InvalidArgumentType,
-        "binary operator '{}' requires numeric operands.",
-        expr->op.spelling
-      );
-    }
-
-    switch(expr->op.type) {
-      case TokenType::OpPlus:
-        return RuntimeValue{*ln + *rn};
-      case TokenType::OpMinus:
-        return RuntimeValue{*ln - *rn};
-      case TokenType::OpMultiply:
-        return RuntimeValue{*ln * *rn};
-      case TokenType::OpDivide:
-        if(*rn == 0.0)
-          return RuntimeValue{NaType{}};
-        return RuntimeValue{*ln / *rn};
-      case TokenType::OpModulo:
-        if(*rn == 0.0)
-          return RuntimeValue{NaType{}};
-        return RuntimeValue{std::fmod(*ln, *rn)};
-      case TokenType::OpPower:
-        return RuntimeValue{std::pow(*ln, *rn)};
-
-      case TokenType::OpGreater:
-        return RuntimeValue{*ln > *rn};
-      case TokenType::OpLess:
-        return RuntimeValue{*ln < *rn};
-      case TokenType::OpGreaterEqual:
-        return RuntimeValue{*ln >= *rn};
-      case TokenType::OpLessEqual:
-        return RuntimeValue{*ln <= *rn};
-      case TokenType::OpEqual:
-        return RuntimeValue{*ln == *rn};
-      case TokenType::OpNotEqual:
-        return RuntimeValue{*ln != *rn};
-
-      default:
-        return make_error(
-          ErrorCode::UnsupportedOperator,
-          "unsupported binary operator '{}'.",
-          expr->op.spelling
-        );
-    }
+    return eval_binary_val(expr->op, *left_res, *right_res);
   }
 
   [[nodiscard]] auto evaluate_impl(std::unique_ptr<UnaryExpr> const& expr)
@@ -438,28 +798,13 @@ class Interpreter {
     if(!right_res)
       return right_res;
 
-    if(expr->op.type == TokenType::OpMinus) {
-      if(auto const* n = std::get_if<NumericType>(&*right_res))
-        return RuntimeValue{-*n};
-      return make_error(
-        ErrorCode::InvalidArgumentType, "unary '-' requires numeric operand."
-      );
-    }
-    if(expr->op.type == TokenType::KwNot) {
-      if(auto const* b = std::get_if<BooleanType>(&*right_res))
-        return RuntimeValue{!*b};
-      return make_error(
-        ErrorCode::InvalidArgumentType, "'not' requires boolean operand."
-      );
-    }
-    return right_res;
+    return eval_unary_val(expr->op, *right_res);
   }
 
   [[nodiscard]] auto evaluate_impl(std::unique_ptr<LambdaExpr> const& expr)
     -> Expected<RuntimeValue> {
     return RuntimeValue{LambdaType{
-      std::make_shared<UserCallable>(expr.get(), "anonymous", globals_, this)
-    }};
+      std::make_shared<UserCallable>(expr.get(), "anonymous", globals_, this)}};
   }
 
   [[nodiscard]] auto evaluate_impl(std::unique_ptr<CallExpr> const& expr)
@@ -489,7 +834,7 @@ class Interpreter {
     }
 
     ArgsMap evaluated_args{};
-    auto auto_idx{0UZ};
+    auto auto_idx = 0UZ;
     for(auto const& arg : expr->arguments) {
       auto key = arg.name.empty() ? std::format("_{}", auto_idx++)
                                   : std::string(arg.name);
@@ -507,7 +852,7 @@ class Interpreter {
   -> Expected<RuntimeValue> {
   auto local_env = std::make_shared<Environment>(closure_);
 
-  for(auto i{0UZ}; i < lambda_->params.size(); ++i) {
+  for(auto i = 0UZ; i < lambda_->params.size(); ++i) {
     auto const& param = lambda_->params[i];
     std::string_view const p_name = param.name;
 
@@ -516,8 +861,7 @@ class Interpreter {
     if(auto const it = args.find(p_name); it != args.end()) {
       matched_arg = &it->second;
     } else if(
-      auto const idx_it = args.find(std::format("_{}", i));
-      idx_it != args.end()
+      auto const idx_it = args.find(std::format("_{}", i)); idx_it != args.end()
     ) {
       matched_arg = &idx_it->second;
     } else if(i == 0) {
@@ -535,8 +879,11 @@ class Interpreter {
       );
     }
 
-    if(auto chk = interpreter_->check_type(p_name, param.type_mask, *matched_arg);
-       !chk) {
+    if(
+      auto chk =
+        interpreter_->check_type(p_name, param.type_mask, *matched_arg);
+      !chk
+    ) {
       return std::unexpected(std::move(chk.error()));
     }
 
@@ -547,9 +894,11 @@ class Interpreter {
   if(!result)
     return result;
 
-  if(auto chk =
-       interpreter_->check_type(name(), lambda_->return_type_mask, *result);
-     !chk) {
+  if(
+    auto chk =
+      interpreter_->check_type(name(), lambda_->return_type_mask, *result);
+    !chk
+  ) {
     return std::unexpected(std::move(chk.error()));
   }
 

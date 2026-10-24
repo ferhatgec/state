@@ -24,9 +24,9 @@ concept BackInsertable =
 
 export namespace state::unparser {
 class Unparser {
-  static constexpr auto AVERAGE_BYTES_PER_DECL{150UZ};
-  static constexpr auto EXPECTED_PAGE_SIZE{4096UZ};
-  static constexpr auto DEFAULT_INDENTATION_WIDTH{2};
+  static constexpr auto AVERAGE_BYTES_PER_DECL = 150UZ;
+  static constexpr auto EXPECTED_PAGE_SIZE = 4096UZ;
+  static constexpr auto DEFAULT_INDENTATION_WIDTH = 2;
 
   std::string output_;
   int indent_level_{0};
@@ -138,7 +138,7 @@ class Unparser {
       print_indent(output_);
       write("{} <- ", trans.target_var);
 
-      for(size_t i = 0; i < trans.initial_args.size(); ++i) {
+      for(auto i{0UZ}; i < trans.initial_args.size(); ++i) {
         output_.append(generate_expr(trans.initial_args[i]));
         if(i < trans.initial_args.size() - 1)
           write(", ");
@@ -210,7 +210,7 @@ class Unparser {
   [[nodiscard]] auto operator()(std::unique_ptr<CallExpr> const& expr)
     -> std::string {
     std::string res = std::string(expr->function_name) + "(";
-    for(size_t i = 0; i < expr->arguments.size(); ++i) {
+    for(auto i = 0UZ; i < expr->arguments.size(); ++i) {
       auto const& arg = expr->arguments[i];
       if(!arg.name.empty() && arg.name != "input") {
         // hide default 'input' for cleaner code
@@ -227,7 +227,7 @@ class Unparser {
   [[nodiscard]] auto operator()(std::unique_ptr<LambdaExpr> const& expr)
     -> std::string {
     std::string res = "func(";
-    for(size_t i = 0; i < expr->params.size(); ++i) {
+    for(auto i = 0UZ; i < expr->params.size(); ++i) {
       write_to(
         res,
         "{}: {}",
