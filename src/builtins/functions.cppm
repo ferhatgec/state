@@ -46,6 +46,9 @@ enum class BuiltinFunctions : std::uint16_t {
 
   // builtins/utils.cppm
   Copy, Get, Set, Len, TypeOf, Seq, ForEach, Map, Filter, Collect, Select,
+  Head, Tail, Slice, ColNames, Describe, FillNa, Mutate, Rename, DropCols,
+  Sort, Unique, ValueCounts, Agg, Join, BindRows, BindCols,
+
   // builtins/io.cppm
   ReadCsv,
 };
@@ -88,6 +91,8 @@ constexpr auto builtin_func_kws = std::to_array<std::string_view>({
 
   // builtins/utils.cppm
   "copy", "get", "set", "len", "type_of", "seq", "for_each", "map", "filter", "collect", "select",
+  "head", "tail", "slice", "colnames", "describe", "fill_na", "mutate", "rename", "drop_cols",
+  "sort", "unique", "value_counts", "agg", "join", "bind_rows", "bind_cols",
 
   // builtins/io.cppm
   "read_csv"

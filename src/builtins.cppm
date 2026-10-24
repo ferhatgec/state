@@ -358,6 +358,46 @@ class Registry {
     // select(input: dataframe, cols: string|array, inplace: bool = false) @
     // dataframe
     register_fn(builtin_kws(Select), utils::select_fn);
+    // head(input: dataframe|array, n: numeric = 5.0) @ dataframe|array
+    register_fn(builtin_kws(Head), utils::head_fn);
+    // tail(input: dataframe|array, n: numeric = 5.0) @ dataframe|array
+    register_fn(builtin_kws(Tail), utils::tail_fn);
+    // slice(input: dataframe|array, offset: numeric, length: numeric) @
+    // dataframe|array
+    register_fn(builtin_kws(Slice), utils::slice_fn);
+    // colnames(input: dataframe) @ array
+    register_fn(builtin_kws(ColNames), utils::colnames_fn);
+    // describe(input: dataframe) @ dataframe
+    register_fn(builtin_kws(Describe), utils::describe_fn);
+    // fill_na(input: dataframe|array, value: any = na, strategy: string =
+    // "constant", inplace: bool = false) @ dataframe|array
+    register_fn(builtin_kws(FillNa), utils::fill_na_fn);
+    // mutate(input: dataframe, col: string, value: any, inplace: bool = false)
+    // @ dataframe
+    register_fn(builtin_kws(Mutate), utils::mutate_fn);
+    // rename(input: dataframe, old_name: string, new_name: string, inplace:
+    // bool = false) @ dataframe
+    register_fn(builtin_kws(Rename), utils::rename_fn);
+    // drop_cols(input: dataframe, cols: string|array, inplace: bool = false) @
+    // dataframe
+    register_fn(builtin_kws(DropCols), utils::drop_cols_fn);
+    // sort(input: dataframe|array, by: string = "", desc: bool = false,
+    // inplace: bool = false) @ dataframe|array
+    register_fn(builtin_kws(Sort), utils::sort_fn);
+    // unique(input: dataframe|array, by: string = "") @ dataframe|array
+    register_fn(builtin_kws(Unique), utils::unique_fn);
+    // value_counts(input: array|dataframe, col: string = "") @ dataframe
+    register_fn(builtin_kws(ValueCounts), utils::value_counts_fn);
+    // agg(input: dataframe, by: string|array, target: string, op: string|array
+    // = "mean") @ dataframe
+    register_fn(builtin_kws(Agg), utils::agg_fn);
+    // join(left: dataframe, right: dataframe, on: string, how: string =
+    // "inner") @ dataframe
+    register_fn(builtin_kws(Join), utils::join_fn);
+    // bind_rows(top: dataframe, bottom: dataframe) @ dataframe
+    register_fn(builtin_kws(BindRows), utils::bind_rows_fn);
+    // bind_cols(left: dataframe, right: dataframe) @ dataframe
+    register_fn(builtin_kws(BindCols), utils::bind_cols_fn);
 
     // read_csv(file: string) @ dataframe
     register_fn(builtin_kws(ReadCsv), io::read_csv_fn);

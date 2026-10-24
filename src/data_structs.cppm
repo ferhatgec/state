@@ -10,10 +10,6 @@ import :runtime_value;
 
 using namespace state::runtime_value;
 
-namespace state::data_structs::detail {
-auto mean(DataFrame const* df, std::string const& col_name) -> NumericType;
-} // namespace state::data_structs::detail
-
 export namespace state::data_structs {
 [[nodiscard]] auto to_string(RuntimeValue const& val) -> std::string;
 
@@ -42,7 +38,12 @@ class DataFrame {
       : data_(std::move(d)), lazy_filters_(std::move(filters)) {}
 
   [[nodiscard]] auto clone() const -> std::shared_ptr<DataFrame> {
-    return std::make_shared<DataFrame>(*this);
+    auto new_storage = std::make_shared<Storage>(*data_);
+    return std::make_shared<DataFrame>(std::move(new_storage), lazy_filters_);
+  }
+
+  auto assign_storage_from(DataFrame const& other) const noexcept -> void {
+    *data_ = *other.data_;
   }
 
   [[nodiscard]] auto add_column(
@@ -50,13 +51,12 @@ class DataFrame {
   ) const -> Expected<void> {
     if(!data_->columns.contains(name))
       data_->column_names.push_back(name);
-    if(data_->row_count == 0) {
+    if(data_->row_count == 0 && data_->columns.size() <= 1) {
       data_->row_count = col.size();
     } else if(data_->row_count != col.size()) {
       return make_error(
-        src(),
         ErrorCode::DimensionMismatch,
-        "column length mismatch for '{}'; {} to {}.",
+        "column length mismatch for '{}'; expected {}, got {}.",
         name,
         data_->row_count,
         col.size()
@@ -66,12 +66,41 @@ class DataFrame {
     return {};
   }
 
+  [[nodiscard]] auto rename_column_inplace(
+    std::string const& old_name, std::string const& new_name
+  ) const -> Expected<void> {
+    auto it = data_->columns.find(old_name);
+    if(it == data_->columns.end()) {
+      return make_error(
+        ErrorCode::ColumnNotFound, "column '{}' not found.", old_name
+      );
+    }
+    if(old_name == new_name)
+      return {};
+    if(data_->columns.contains(new_name)) {
+      return make_error(
+        ErrorCode::InvalidArgumentValue, "column '{}' already exists.", new_name
+      );
+    }
+    auto node = data_->columns.extract(it);
+    node.key() = new_name;
+    data_->columns.insert(std::move(node));
+
+    for(auto& col : data_->column_names) {
+      if(col == old_name) {
+        col = new_name;
+        break;
+      }
+    }
+    return {};
+  }
+
   // creates a new lazy filter and a DataFrame which points to same memory.
   [[nodiscard]] auto lazy_filter(std::shared_ptr<Callable> lambda) const
     -> std::shared_ptr<DataFrame> {
     auto new_filters = lazy_filters_;
     new_filters.push_back(std::move(lambda));
-    return std::make_shared<DataFrame>(data_, new_filters);
+    return std::make_shared<DataFrame>(data_, std::move(new_filters));
   }
 
   [[nodiscard]] auto select_copy(std::vector<std::string> const& cols) const
@@ -82,10 +111,7 @@ class DataFrame {
     for(auto const& c : cols) {
       if(!has_column(c)) {
         return make_error(
-          src(),
-          ErrorCode::ColumnNotFound,
-          "select error: column '{}' not found",
-          c
+          ErrorCode::ColumnNotFound, "select error: column '{}' not found.", c
         );
       }
       new_data->column_names.push_back(c);
@@ -101,10 +127,7 @@ class DataFrame {
     for(auto const& c : cols) {
       if(!has_column(c)) {
         return make_error(
-          src(),
-          ErrorCode::ColumnNotFound,
-          "select error: column '{}' not found",
-          c
+          ErrorCode::ColumnNotFound, "select error: column '{}' not found.", c
         );
       }
     }
@@ -126,16 +149,14 @@ class DataFrame {
     -> Expected<NumericType> {
     if(!has_column(col_name)) {
       return make_error(
-        src(), ErrorCode::ColumnNotFound, "column '{}' not found", col_name
+        ErrorCode::ColumnNotFound, "column '{}' not found.", col_name
       );
     }
 
     if(!has_collected()) {
       return make_error(
-        src(),
         ErrorCode::UncollectedDataFrame,
-        "cannot call mean({}) on dataframe because it has not collected the "
-        "filters applied on.",
+        "cannot call mean({}) on dataframe because it has uncollected filters.",
         col_name
       );
     }
@@ -144,14 +165,8 @@ class DataFrame {
     auto valid_count = 0UZ;
 
     auto column = get_column(col_name);
-
     if(!column.has_value()) {
-      return make_error(
-        src(),
-        ErrorCode::ColumnNotFound,
-        "column not found with name {}.",
-        col_name
-      );
+      return std::unexpected(std::move(column.error()));
     }
 
     for(auto const& val : column.value()) {
@@ -172,27 +187,21 @@ class DataFrame {
       new_data->columns[name] = {};
 
     for(auto i = 0UZ; i < data_->row_count; ++i) {
-      auto keep_row = true;
+      auto keep_row{true};
       ArgsMap row_args;
       for(auto const& name : data_->column_names)
         row_args[name] = data_->columns[name][i];
 
       for(auto const& filter_fn : lazy_filters_) {
-        auto const res = filter_fn->call(row_args);
+        auto res = filter_fn->call(row_args);
         if(!res.has_value()) {
-          return make_error(
-            src(),
-            ErrorCode::NotInvocable,
-            "filter lambda '{}' is not invocable!",
-            filter_fn->name()
-          );
+          return std::unexpected(std::move(res.error()));
         }
         auto const* b = std::get_if<BooleanType>(&res.value());
         if(!b) {
           return make_error(
-            src(),
             ErrorCode::TypeMismatch,
-            "filter lambda '{}' must return a bool!",
+            "filter lambda '{}' must return a bool.",
             filter_fn->name()
           );
         }
@@ -216,12 +225,22 @@ class DataFrame {
   [[nodiscard]] auto get_column(std::string_view col_name) const
     -> Expected<std::span<RuntimeValue const>> {
     if(
-      auto const& it = data_->columns.find(col_name); it != data_->columns.end()
+      auto const it = data_->columns.find(col_name); it != data_->columns.end()
     ) {
       return it->second;
     }
     return make_error(
-      src(), ErrorCode::ColumnNotFound, "cannot find column '{}'", col_name
+      ErrorCode::ColumnNotFound, "cannot find column '{}'.", col_name
+    );
+  }
+
+  [[nodiscard]] auto get_column_mut(std::string_view col_name) const
+    -> Expected<std::vector<RuntimeValue>*> {
+    if(auto it = data_->columns.find(col_name); it != data_->columns.end()) {
+      return &it->second;
+    }
+    return make_error(
+      ErrorCode::ColumnNotFound, "cannot find column '{}'.", col_name
     );
   }
 
@@ -230,7 +249,7 @@ class DataFrame {
   }
 
   [[nodiscard]] auto has_column(std::string_view col_name) const -> bool {
-    return std::ranges::contains(data_->column_names, col_name);
+    return data_->columns.contains(col_name);
   }
 
   [[nodiscard]] auto get_row_count() const -> std::size_t {
@@ -255,7 +274,7 @@ class DataFrame {
       data_->column_names.size()
     );
 
-    if(data_->row_count == 0)
+    if(data_->row_count == 0 && data_->column_names.empty())
       return res;
 
     std::format_to(out, "  {:<5} ", "INDEX");
@@ -294,7 +313,6 @@ class DataFrame {
       for(auto const& name : data_->column_names) {
         if(std::holds_alternative<NaType>(data_->columns.at(name)[read_idx])) {
           na_count++;
-          // if one na() found and how == "any" -> stop and delete the line.
           if(drop_if_any)
             break;
         }
@@ -340,7 +358,7 @@ class DataFrame {
         }
       }
 
-      auto keep_row = true;
+      bool keep_row{true};
       if(drop_if_any && na_count > 0)
         keep_row = false;
       if(!drop_if_any && na_count == col_count && col_count > 0)
@@ -375,7 +393,9 @@ class Dict {
   }
 
   [[nodiscard]] auto get(std::string const& key) const -> RuntimeValue {
-    return data_.contains(key) ? data_.at(key) : NaType{};
+    if(auto const it = data_.find(key); it != data_.end())
+      return it->second;
+    return NaType{};
   }
 
   [[nodiscard]] auto size() const -> std::size_t { return data_.size(); }
@@ -407,7 +427,7 @@ class Dict {
     if(auto const it = data_.find(col_name); it != data_.end())
       return it->second;
     return make_error(
-      src(), ErrorCode::ColumnNotFound, "dict has no column {}!", col_name
+      ErrorCode::ColumnNotFound, "dict has no key '{}'!", col_name
     );
   }
 
@@ -418,6 +438,10 @@ class Array {
   std::vector<RuntimeValue> elements_;
 
  public:
+  Array() = default;
+  explicit Array(std::vector<RuntimeValue> elems)
+      : elements_{std::move(elems)} {}
+
   [[nodiscard]] auto clone() const -> std::shared_ptr<Array> {
     return std::make_shared<Array>(*this);
   }
@@ -429,13 +453,16 @@ class Array {
     return elements_;
   }
 
+  [[nodiscard]] auto get_vec_mut() noexcept -> std::vector<RuntimeValue>& {
+    return elements_;
+  }
+
   [[nodiscard]] auto get(std::size_t index) const -> RuntimeValue {
     return index < elements_.size() ? elements_[index] : NaType{};
   }
 
   auto set(std::size_t index, RuntimeValue val) -> void {
     if(index >= elements_.size()) {
-      // fill with na if size exceeds
       elements_.resize(index + 1, NaType{});
     }
     elements_[index] = std::move(val);

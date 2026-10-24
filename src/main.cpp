@@ -393,5 +393,60 @@ auto main([[maybe_unused]] int argc, [[maybe_unused]] char* argv[]) -> int {
 
     run(vectorization_code);
   }
+  {
+    std::string_view wrangling_code = R"(
+    state TestWrangling(start: bool) @ dict {
+      let df: dataframe = read_csv(file = "synthetic_data.csv");
+      print("Columns: %", formats=array(colnames(input = df)));
+
+      print("First 3 rows:%", formats=array(head(input = df, n = 3)));
+      print("Describe Summary:%", formats=array(describe(input = df)));
+
+      # mean imputation instead of dropping NA rows
+      let filled: dataframe = fill_na(input = df, strategy = "mean");
+
+      let tv: array    = get(input = filled, cols = "TV_Budget");
+      let radio: array = get(input = filled, cols = "Radio_Budget");
+      let with_total: dataframe = mutate(
+        input = filled,
+        col   = "Total_Budget",
+        value = tv + radio
+      );
+
+      let categorized: dataframe = mutate(
+        input = with_total,
+        col   = "Tier",
+        value = func(Total_Budget: numeric) @ string {
+          return if_else(
+            condition = Total_Budget > 200.0,
+            true_fn   = func() @ string { return "High"; },
+            false_fn  = func() @ string { return "Standard"; }
+          );
+        }
+      );
+
+      print("Tier Value Counts:%", formats=array(value_counts(input = categorized, col = "Tier")));
+
+      let grouped: dataframe = agg(
+        input  = categorized,
+        by     = "Tier",
+        target = "Sales",
+        op     = array("count", "mean", "sd", "max")
+      );
+      print("Sales by Budget Tier:%", formats=array(grouped));
+
+      let sorted_groups: dataframe = sort(input = grouped, by = "Sales_mean", desc = true);
+      print("Sorted Groups:%", formats=array(sorted_groups));
+
+      return dict(status = "Wrangling_OK");
+    };
+
+    pipeline WranglingFlow {
+      Out <- true -> TestWrangling -> Return;
+    };
+    )";
+
+    run(wrangling_code);
+  }
   return 0;
 }
