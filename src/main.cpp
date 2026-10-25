@@ -483,6 +483,9 @@ auto main([[maybe_unused]] int argc, [[maybe_unused]] char* argv[]) -> int {
 
       print("Train R^2          : %", formats=array(get(input = model, keys = "r_squared")));
 
+
+      let LnMinusOne: any = ln(-1.0);
+      print("LnMinusOne: %\n is_na(LnMinusOne): %", formats=array(LnMinusOne, is_na(LnMinusOne)));
       return model;
     };
 

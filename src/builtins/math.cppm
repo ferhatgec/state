@@ -21,8 +21,13 @@ template <auto Func>
   if(std::holds_alternative<NaType>(val))
     return RuntimeValue{NaType{}};
 
-  if(auto const* num = std::get_if<NumericType>(&val))
-    return RuntimeValue{std::invoke(Func, *num)};
+  if(auto const* num = std::get_if<NumericType>(&val)) {
+    NumericType const res = std::invoke(Func, *num);
+    // c++ NaN/Inf now represented as na()/NaType; so is_na(input: any) works.
+    if(std::isnan(res) || std::isinf(res))
+      return RuntimeValue{NaType{}};
+    return RuntimeValue{res};
+  }
 
   return make_error(
     ErrorCode::InvalidArgumentType, "argument 'input' must be numeric or na."
