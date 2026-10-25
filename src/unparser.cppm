@@ -138,7 +138,7 @@ class Unparser {
       print_indent(output_);
       write("{} <- ", trans.target_var);
 
-      for(auto i{0UZ}; i < trans.initial_args.size(); ++i) {
+      for(auto i = 0UZ; i < trans.initial_args.size(); ++i) {
         output_.append(generate_expr(trans.initial_args[i]));
         if(i < trans.initial_args.size() - 1)
           write(", ");

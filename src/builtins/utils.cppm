@@ -1023,7 +1023,7 @@ export namespace state::builtins::utils {
     auto const take = std::min(count, vec.size());
     auto const start = vec.size() - take;
     auto out = std::make_shared<Array>();
-    for(auto i{start}; i < vec.size(); ++i)
+    for(auto i = start; i < vec.size(); ++i)
       out->push(vec[i]);
     return RuntimeValue{std::move(out)};
   }

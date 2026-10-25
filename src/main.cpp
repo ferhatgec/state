@@ -448,5 +448,50 @@ auto main([[maybe_unused]] int argc, [[maybe_unused]] char* argv[]) -> int {
 
     run(wrangling_code);
   }
+  {
+    std::string_view simulation_code = R"(
+    state TestSimulationAndSplit(seed_val: numeric) @ dict {
+      set_seed(seed_val);
+
+      # synthetic data generation from probability distributions
+      # Y = 5 + 3*X + noise
+      let x_arr: array     = runif(input = 10, min = 1.0, max = 10.0);
+      let noise: array     = rnorm(input = 10, mean = 0.0, sd = 0.5);
+      let y_arr: array     = 5.0 + (3.0 * x_arr) + noise;
+      let coin_flips: array = rbinom(input = 10, size = 1.0, prob = 0.5);
+
+      print("Simulated X        : %", formats=array(head(x_arr, n = 5)));
+      print("Simulated Y        : %", formats=array(head(y_arr, n = 5)));
+      print("Binomial flips     : %", formats=array(coin_flips));
+
+      # bootstrap sampling (replace = true)
+      let boot_sample: array = sample(input = x_arr, size = 5, replace = true);
+      print("Bootstrap sample(5): %", formats=array(boot_sample));
+
+      # train (80%) - test (20%)
+      let raw_df: dataframe   = drop_na(read_csv(file = "synthetic_data.csv"));
+      let split: dict         = train_test_split(input = raw_df, ratio = 0.8, shuffle = true);
+      let train_df: dataframe = get(input = split, keys = "train");
+      let test_df: dataframe  = get(input = split, keys = "test");
+
+      print("Total rows: %, Train rows: %, Test rows: %",
+            formats=array(len(raw_df), len(train_df), len(test_df)));
+
+      let X_train: matrix = matrix(select(input = train_df, cols = array("TV_Budget", "Radio_Budget")));
+      let Y_train: matrix = matrix(select(input = train_df, cols = "Sales"));
+      let model: dict     = lm(x = X_train, y = Y_train, intercept = true);
+
+      print("Train R^2          : %", formats=array(get(input = model, keys = "r_squared")));
+
+      return model;
+    };
+
+    pipeline SimulationFlow {
+      Out <- 42.0 -> TestSimulationAndSplit -> Return;
+    };
+    )";
+
+    run(simulation_code);
+  }
   return 0;
 }

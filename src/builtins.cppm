@@ -310,6 +310,191 @@ class Registry {
     register_fn(builtin_kws(Max), stats::max_fn);
     // sum(input: array, na_rm: bool = false) @ numeric|na
     register_fn(builtin_kws(Sum), stats::sum_fn);
+    // dnorm(input: numeric|na, mean: numeric = 0.0, sd: numeric = 1.0) @
+    // numeric|na
+    register_fn(builtin_kws(DNorm), stats::dnorm_fn);
+    // pnorm(input: numeric|na, mean: numeric = 0.0, sd: numeric = 1.0) @
+    // numeric|na
+    register_fn(builtin_kws(PNorm), stats::pnorm_fn);
+    // qnorm(input: numeric|na, mean: numeric = 0.0, sd: numeric = 1.0) @
+    // numeric|na
+    register_fn(builtin_kws(QNorm), stats::qnorm_fn);
+    // rnorm(input: numeric, mean: numeric = 0.0, sd: numeric = 1.0) @ array
+    register_fn(builtin_kws(RNorm), stats::rnorm_fn);
+
+    // dt(input: numeric|na, df: numeric) @ numeric|na
+    register_fn(builtin_kws(DT), stats::dt_fn);
+    // pt(input: numeric|na, df: numeric) @ numeric|na
+    register_fn(builtin_kws(PT), stats::pt_fn);
+    // qt(input: numeric|na, df: numeric) @ numeric|na
+    register_fn(builtin_kws(QT), stats::qt_fn);
+    // rt(input: numeric, df: numeric) @ array
+    register_fn(builtin_kws(RT), stats::rt_fn);
+
+    // dchisq(input: numeric|na, df: numeric) @ numeric|na
+    register_fn(builtin_kws(DChiSq), stats::dchisq_fn);
+    // pchisq(input: numeric|na, df: numeric) @ numeric|na
+    register_fn(builtin_kws(PChiSq), stats::pchisq_fn);
+    // qchisq(input: numeric|na, df: numeric) @ numeric|na
+    register_fn(builtin_kws(QChiSq), stats::qchisq_fn);
+    // rchisq(input: numeric, df: numeric) @ array
+    register_fn(builtin_kws(RChiSq), stats::rchisq_fn);
+
+    // df(input: numeric|na, df1: numeric, df2: numeric) @ numeric|na
+    register_fn(builtin_kws(DF), stats::df_fn);
+    // pf(input: numeric|na, df1: numeric, df2: numeric) @ numeric|na
+    register_fn(builtin_kws(PF), stats::pf_fn);
+    // qf(input: numeric|na, df1: numeric, df2: numeric) @ numeric|na
+    register_fn(builtin_kws(QF), stats::qf_fn);
+    // rf(input: numeric, df1: numeric, df2: numeric) @ array
+    register_fn(builtin_kws(RF), stats::rf_fn);
+
+    // dbinom(input: numeric|na, size: numeric, prob: numeric) @ numeric|na
+    register_fn(builtin_kws(DBinom), stats::dbinom_fn);
+    // pbinom(input: numeric|na, size: numeric, prob: numeric) @ numeric|na
+    register_fn(builtin_kws(PBinom), stats::pbinom_fn);
+    // qbinom(input: numeric|na, size: numeric, prob: numeric) @ numeric|na
+    register_fn(builtin_kws(QBinom), stats::qbinom_fn);
+    // rbinom(input: numeric, size: numeric, prob: numeric) @ array
+    register_fn(builtin_kws(RBinom), stats::rbinom_fn);
+
+    // dpois(input: numeric|na, lambda: numeric) @ numeric|na
+    register_fn(builtin_kws(DPois), stats::dpois_fn);
+    // ppois(input: numeric|na, lambda: numeric) @ numeric|na
+    register_fn(builtin_kws(PPois), stats::ppois_fn);
+    // qpois(input: numeric|na, lambda: numeric) @ numeric|na
+    register_fn(builtin_kws(QPois), stats::qpois_fn);
+    // rpois(input: numeric, lambda: numeric) @ array
+    register_fn(builtin_kws(RPois), stats::rpois_fn);
+
+    // dunif(input: numeric|na, min: numeric = 0.0, max: numeric = 1.0) @
+    // numeric|na
+    register_fn(builtin_kws(DUnif), stats::dunif_fn);
+    // punif(input: numeric|na, min: numeric = 0.0, max: numeric = 1.0) @
+    // numeric|na
+    register_fn(builtin_kws(PUnif), stats::punif_fn);
+    // qunif(input: numeric|na, min: numeric = 0.0, max: numeric = 1.0) @
+    // numeric|na
+    register_fn(builtin_kws(QUnif), stats::qunif_fn);
+    // runif(input: numeric, min: numeric = 0.0, max: numeric = 1.0) @ array
+    register_fn(builtin_kws(RUnif), stats::runif_fn);
+
+    // dbeta(input: numeric|na, shape1: numeric, shape2: numeric) @ numeric|na
+    register_fn(builtin_kws(DBeta), stats::dbeta_fn);
+    // pbeta(input: numeric|na, shape1: numeric, shape2: numeric) @ numeric|na
+    register_fn(builtin_kws(PBeta), stats::pbeta_fn);
+    // qbeta(input: numeric|na, shape1: numeric, shape2: numeric) @ numeric|na
+    register_fn(builtin_kws(QBeta), stats::qbeta_fn);
+    // rbeta(input: numeric, shape1: numeric, shape2: numeric) @ array
+    register_fn(builtin_kws(RBeta), stats::rbeta_fn);
+
+    // dgamma(input: numeric|na, shape: numeric, scale: numeric = 1.0) @
+    // numeric|na
+    register_fn(builtin_kws(DGamma), stats::dgamma_fn);
+    // pgamma(input: numeric|na, shape: numeric, scale: numeric = 1.0) @
+    // numeric|na
+    register_fn(builtin_kws(PGamma), stats::pgamma_fn);
+    // qgamma(input: numeric|na, shape: numeric, scale: numeric = 1.0) @
+    // numeric|na
+    register_fn(builtin_kws(QGamma), stats::qgamma_fn);
+    // rgamma(input: numeric, shape: numeric, scale: numeric = 1.0) @ array
+    register_fn(builtin_kws(RGamma), stats::rgamma_fn);
+
+    // dexp(input: numeric|na, rate: numeric = 1.0) @ numeric|na
+    register_fn(builtin_kws(DExp), stats::dexp_fn);
+    // pexp(input: numeric|na, rate: numeric = 1.0) @ numeric|na
+    register_fn(builtin_kws(PExp), stats::pexp_fn);
+    // qexp(input: numeric|na, rate: numeric = 1.0) @ numeric|na
+    register_fn(builtin_kws(QExp), stats::qexp_fn);
+    // rexp(input: numeric, rate: numeric = 1.0) @ array
+    register_fn(builtin_kws(RExp), stats::rexp_fn);
+
+    // dweibull(input: numeric|na, shape: numeric, scale: numeric = 1.0) @
+    // numeric|na
+    register_fn(builtin_kws(DWeibull), stats::dweibull_fn);
+    // pweibull(input: numeric|na, shape: numeric, scale: numeric = 1.0) @
+    // numeric|na
+    register_fn(builtin_kws(PWeibull), stats::pweibull_fn);
+    // qweibull(input: numeric|na, shape: numeric, scale: numeric = 1.0) @
+    // numeric|na
+    register_fn(builtin_kws(QWeibull), stats::qweibull_fn);
+    // rweibull(input: numeric, shape: numeric, scale: numeric = 1.0) @ array
+    register_fn(builtin_kws(RWeibull), stats::rweibull_fn);
+
+    // dlogis(input: numeric|na, location: numeric = 0.0, scale: numeric = 1.0)
+    // @ numeric|na
+    register_fn(builtin_kws(DLogis), stats::dlogis_fn);
+    // plogis(input: numeric|na, location: numeric = 0.0, scale: numeric = 1.0)
+    // @ numeric|na
+    register_fn(builtin_kws(PLogis), stats::plogis_fn);
+    // qlogis(input: numeric|na, location: numeric = 0.0, scale: numeric = 1.0)
+    // @ numeric|na
+    register_fn(builtin_kws(QLogis), stats::qlogis_fn);
+    // rlogis(input: numeric, location: numeric = 0.0, scale: numeric = 1.0) @
+    // array
+    register_fn(builtin_kws(RLogis), stats::rlogis_fn);
+
+    // dcauchy(input: numeric|na, location: numeric = 0.0, scale: numeric = 1.0)
+    // @ numeric|na
+    register_fn(builtin_kws(DCauchy), stats::dcauchy_fn);
+    // pcauchy(input: numeric|na, location: numeric = 0.0, scale: numeric = 1.0)
+    // @ numeric|na
+    register_fn(builtin_kws(PCauchy), stats::pcauchy_fn);
+    // qcauchy(input: numeric|na, location: numeric = 0.0, scale: numeric = 1.0)
+    // @ numeric|na
+    register_fn(builtin_kws(QCauchy), stats::qcauchy_fn);
+    // rcauchy(input: numeric, location: numeric = 0.0, scale: numeric = 1.0) @
+    // array
+    register_fn(builtin_kws(RCauchy), stats::rcauchy_fn);
+
+    // dlnorm(input: numeric|na, meanlog: numeric = 0.0, sdlog: numeric = 1.0) @
+    // numeric|na
+    register_fn(builtin_kws(DLNorm), stats::dlnorm_fn);
+    // plnorm(input: numeric|na, meanlog: numeric = 0.0, sdlog: numeric = 1.0) @
+    // numeric|na
+    register_fn(builtin_kws(PLNorm), stats::plnorm_fn);
+    // qlnorm(input: numeric|na, meanlog: numeric = 0.0, sdlog: numeric = 1.0) @
+    // numeric|na
+    register_fn(builtin_kws(QLNorm), stats::qlnorm_fn);
+    // rlnorm(input: numeric, meanlog: numeric = 0.0, sdlog: numeric = 1.0) @
+    // array
+    register_fn(builtin_kws(RLNorm), stats::rlnorm_fn);
+
+    // dlaplace(input: numeric|na, location: numeric = 0.0, scale: numeric
+    // = 1.0) @ numeric|na
+    register_fn(builtin_kws(DLaplace), stats::dlaplace_fn);
+    // plaplace(input: numeric|na, location: numeric = 0.0, scale: numeric
+    // = 1.0) @ numeric|na
+    register_fn(builtin_kws(PLaplace), stats::plaplace_fn);
+    // qlaplace(input: numeric|na, location: numeric = 0.0, scale: numeric
+    // = 1.0) @ numeric|na
+    register_fn(builtin_kws(QLaplace), stats::qlaplace_fn);
+    // rlaplace(input: numeric, location: numeric = 0.0, scale: numeric = 1.0) @
+    // array
+    register_fn(builtin_kws(RLaplace), stats::rlaplace_fn);
+
+    // digamma(input: numeric|na) @ numeric|na
+    register_fn(builtin_kws(DiGamma), stats::digamma_fn);
+    // trigamma(input: numeric|na) @ numeric|na
+    register_fn(builtin_kws(TriGamma), stats::trigamma_fn);
+    // beta_func(a: numeric, b: numeric) @ numeric
+    register_fn(builtin_kws(BetaFunc), stats::beta_func_fn);
+    // zeta(input: numeric|na) @ numeric|na
+    register_fn(builtin_kws(Zeta), stats::zeta_fn);
+
+    // set_seed(input: numeric) @ na
+    register_fn(builtin_kws(SetSeed), stats::set_seed_fn);
+    // rand_int(input: numeric, min: numeric = 0.0, max: numeric = 100.0) @
+    // array
+    register_fn(builtin_kws(RandInt), stats::rand_int_fn);
+    // sample(input: dataframe|array, size: numeric, replace: bool = false) @
+    // dataframe|array
+    register_fn(builtin_kws(Sample), stats::sample_fn);
+    // shuffle(input: dataframe|array, inplace: bool = false) @ dataframe|array
+    register_fn(builtin_kws(Shuffle), stats::shuffle_fn);
+    // train_test_split(input: dataframe|matrix|array, ratio: numeric = 0.8,
+    // shuffle: bool = true) @ dict
+    register_fn(builtin_kws(TrainTestSplit), stats::train_test_split_fn);
 
     // matrix(input: array|dataframe) @ matrix
     // matrix(rows: numeric, cols: numeric, value: numeric = 0.0) @ matrix
