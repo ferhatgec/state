@@ -5,12 +5,25 @@
 module;
 #include <Eigen/Dense>
 #include <Eigen/SVD>
+#include <boost/math/distributions/fisher_f.hpp>
+#include <boost/math/distributions/students_t.hpp>
+#include <cerrno>
 export module builtins:linalg;
 
 import state;
 import std;
 
 using namespace state::runtime_value;
+
+namespace state::builtins::linalg {
+namespace {
+using NoThrowPolicy = boost::math::policies::policy<
+  boost::math::policies::domain_error<boost::math::policies::errno_on_error>,
+  boost::math::policies::pole_error<boost::math::policies::errno_on_error>,
+  boost::math::policies::overflow_error<boost::math::policies::errno_on_error>,
+  boost::math::policies::evaluation_error<boost::math::policies::errno_on_error>>;
+} // namespace
+} // namespace state::builtins::linalg
 
 export namespace state::builtins::linalg {
 
@@ -48,7 +61,13 @@ export namespace state::builtins::linalg {
 
     // dataframe -> nxm matrix
     if(auto const* df_ptr = std::get_if<DataFrameType>(&val)) {
-      auto const& df = *df_ptr;
+      auto const col_df_res =
+        (*df_ptr)->has_collected() ? Expected<DataFrameType>{*df_ptr}
+                                   : (*df_ptr)->collect();
+      if(!col_df_res)
+        return std::unexpected(std::move(col_df_res.error()));
+      auto const& df = *col_df_res;
+
       auto const rows = static_cast<Eigen::Index>(df->get_row_count());
       auto const cols = static_cast<Eigen::Index>(df->get_col_count());
       auto mat = std::make_shared<Eigen::MatrixXd>(rows, cols);
@@ -125,8 +144,8 @@ export namespace state::builtins::linalg {
         );
       }
       auto idx = 0UZ;
-      for(Eigen::Index c{0}; c < cols; ++c) {
-        for(Eigen::Index r{0}; r < rows; ++r) {
+      for(Eigen::Index c = 0; c < cols; ++c) {
+        for(Eigen::Index r = 0; r < rows; ++r) {
           if(auto const* num = std::get_if<NumericType>(&vec[idx++]))
             (*mat)(r, c) = *num;
           else
@@ -314,7 +333,7 @@ export namespace state::builtins::linalg {
   return RuntimeValue{std::move(dict)};
 }
 
-// OLS regression model
+// OLS regression model with full econometric diagnostics
 [[nodiscard]] auto lm_fn(ArgsMap const& args) -> Expected<RuntimeValue> {
   auto const x_res = get_req_typed<MatrixType>(args, "x");
   if(!x_res)
@@ -366,17 +385,67 @@ export namespace state::builtins::linalg {
   Eigen::MatrixXd y_hat = x * beta;
   Eigen::MatrixXd residuals = (*y_ptr) - y_hat;
 
+  auto const n_d = static_cast<double>(n);
+  auto const k_d = static_cast<double>(k);
+  double const df_resid = n_d - k_d;
+
   double const ss_res = residuals.squaredNorm();
   double const y_mean = y_ptr->mean();
   double const ss_tot = (y_ptr->array() - y_mean).square().sum();
   double const r_squared = (ss_tot > 0.0) ? (1.0 - (ss_res / ss_tot)) : 1.0;
   double const adj_r_squared =
-    1.0 - ((1.0 - r_squared) * static_cast<double>(n - 1) /
-           static_cast<double>(n - k));
+    1.0 - ((1.0 - r_squared) * (n_d - 1.0) / df_resid);
 
-  Eigen::MatrixXd xt_x_inv = (x.transpose() * x).inverse();
-  double const s_squared = ss_res / static_cast<double>(n - k);
-  Eigen::MatrixXd se_beta = (s_squared * xt_x_inv).diagonal().cwiseSqrt();
+  Eigen::MatrixXd xt_x_inv = (x.transpose() * x).completeOrthogonalDecomposition().pseudoInverse();
+  double const s_squared = ss_res / df_resid;
+  Eigen::MatrixXd se_beta = (s_squared * xt_x_inv).diagonal().cwiseMax(0.0).cwiseSqrt();
+
+  // t-statistics and two-sided p-values for each coefficient
+  Eigen::MatrixXd t_stats(k, 1);
+  Eigen::MatrixXd p_values(k, 1);
+  boost::math::students_t_distribution<double, NoThrowPolicy> t_dist(df_resid);
+
+  for(Eigen::Index j = 0; j < k; ++j) {
+    double const se = se_beta(j, 0);
+    double const b = beta(j, 0);
+    if(se > 0.0) {
+      double const t_val = b / se;
+      t_stats(j, 0) = t_val;
+      errno = 0;
+      double const p_val =
+        2.0 * boost::math::cdf(boost::math::complement(t_dist, std::abs(t_val)));
+      p_values(j, 0) = (errno == 0) ? p_val : 0.0;
+      errno = 0;
+    } else {
+      t_stats(j, 0) = 0.0;
+      p_values(j, 0) = 0.0;
+    }
+  }
+
+  // overall F-statistic and p-value
+  double const df_model = intercept ? (k_d - 1.0) : k_d;
+  double f_stat {0.0};
+  double f_p_value = 1.0;
+  if(df_model > 0.0 && s_squared > 0.0) {
+    double const ss_reg = std::max(0.0, ss_tot - ss_res);
+    f_stat = (ss_reg / df_model) / s_squared;
+    boost::math::fisher_f_distribution<double, NoThrowPolicy> f_dist(
+      df_model, df_resid
+    );
+    errno = 0;
+    f_p_value = boost::math::cdf(boost::math::complement(f_dist, f_stat));
+    if(errno != 0)
+      f_p_value = 0.0;
+    errno = 0;
+  }
+
+  // information criteria
+  constexpr double two_pi_e = 2.0 * std::numbers::pi * std::numbers::e;
+  double const sigma2_mle = std::max(1e-300, ss_res / n_d);
+  double const log_lik = -0.5 * n_d * std::log( two_pi_e * sigma2_mle );
+  double const num_params = k_d + 1.0; // beta + error variance
+  double const aic = (2.0 * num_params) - (2.0 * log_lik);
+  double const bic = ( std::log(n_d) * num_params ) - (2.0 * log_lik);
 
   auto result = std::make_shared<state::data_structs::Dict>();
   result->set(
@@ -388,12 +457,83 @@ export namespace state::builtins::linalg {
     RuntimeValue{std::make_shared<Eigen::MatrixXd>(std::move(se_beta))}
   );
   result->set(
+    "t_stats",
+    RuntimeValue{std::make_shared<Eigen::MatrixXd>(std::move(t_stats))}
+  );
+  result->set(
+    "p_values",
+    RuntimeValue{std::make_shared<Eigen::MatrixXd>(std::move(p_values))}
+  );
+  result->set(
+    "fitted",
+    RuntimeValue{std::make_shared<Eigen::MatrixXd>(std::move(y_hat))}
+  );
+  result->set(
     "residuals",
     RuntimeValue{std::make_shared<Eigen::MatrixXd>(std::move(residuals))}
   );
   result->set("r_squared", RuntimeValue{r_squared});
   result->set("adj_r_squared", RuntimeValue{adj_r_squared});
+  result->set("f_stat", RuntimeValue{f_stat});
+  result->set("f_p_value", RuntimeValue{f_p_value});
+  result->set("aic", RuntimeValue{aic});
+  result->set("bic", RuntimeValue{bic});
+  result->set("df_residual", RuntimeValue{df_resid});
+  result->set("intercept", RuntimeValue{BooleanType{intercept}});
   return RuntimeValue{std::move(result)};
+}
+
+// predicts target values given a trained model dict and feature matrix X
+[[nodiscard]] auto predict_fn(ArgsMap const& args) -> Expected<RuntimeValue> {
+  auto const model_key =
+    args.contains("model") ? std::string_view{"model"} : std::string_view{"input"};
+  auto const model_res = get_req_typed<DictType>(args, model_key);
+  if(!model_res)
+    return std::unexpected(std::move(model_res.error()));
+  auto const x_res = get_req_typed<MatrixType>(args, "x");
+  if(!x_res)
+    return std::unexpected(std::move(x_res.error()));
+
+  auto const& model = **model_res;
+  auto const& x_raw = ***x_res;
+
+  auto const coef_val = model->get("coefficients");
+  auto const* beta_ptr = std::get_if<MatrixType>(&coef_val);
+  if(!beta_ptr) {
+    return make_error(
+      ErrorCode::InvalidArgumentType,
+      "model dict does not contain a valid 'coefficients' matrix."
+    );
+  }
+  auto const& beta = **beta_ptr;
+
+  bool has_intercept{false};
+  if(auto const int_val = model->get("intercept");
+     auto const* b = std::get_if<BooleanType>(&int_val)) {
+    has_intercept = *b;
+  } else if(x_raw.cols() + 1 == beta.rows()) {
+    has_intercept = true;
+  }
+
+  Eigen::MatrixXd x_design;
+  if(has_intercept && x_raw.cols() + 1 == beta.rows()) {
+    x_design.resize(x_raw.rows(), x_raw.cols() + 1);
+    x_design << Eigen::MatrixXd::Ones(x_raw.rows(), 1), x_raw;
+  } else {
+    x_design = x_raw;
+  }
+
+  if(x_design.cols() != beta.rows()) {
+    return make_error(
+      ErrorCode::DimensionMismatch,
+      "feature matrix columns ({}) do not match model coefficients ({}).",
+      x_design.cols(),
+      beta.rows()
+    );
+  }
+
+  Eigen::MatrixXd y_pred = x_design * beta;
+  return RuntimeValue{std::make_shared<Eigen::MatrixXd>(std::move(y_pred))};
 }
 
 [[nodiscard]] auto trace_fn(ArgsMap const& args) -> Expected<RuntimeValue> {
@@ -404,16 +544,32 @@ export namespace state::builtins::linalg {
 }
 
 [[nodiscard]] auto nrow_fn(ArgsMap const& args) -> Expected<RuntimeValue> {
-  return get_req_typed<MatrixType>(args, "input")
-    .transform([](MatrixType const* mat_ptr) {
-      return RuntimeValue{static_cast<NumericType>((*mat_ptr)->rows())};
-    });
+  auto const input_res = get_req_arg(args, "input");
+  if(!input_res)
+    return std::unexpected(std::move(input_res.error()));
+
+  if(auto const* mat = std::get_if<MatrixType>(*input_res))
+    return RuntimeValue{static_cast<NumericType>((*mat)->rows())};
+  if(auto const* df = std::get_if<DataFrameType>(*input_res))
+    return RuntimeValue{static_cast<NumericType>((*df)->get_row_count())};
+
+  return make_error(
+    ErrorCode::InvalidArgumentType, "'input' must be a matrix or dataframe."
+  );
 }
 
 [[nodiscard]] auto ncol_fn(ArgsMap const& args) -> Expected<RuntimeValue> {
-  return get_req_typed<MatrixType>(args, "input")
-    .transform([](MatrixType const* mat_ptr) {
-      return RuntimeValue{static_cast<NumericType>((*mat_ptr)->cols())};
-    });
+  auto const input_res = get_req_arg(args, "input");
+  if(!input_res)
+    return std::unexpected(std::move(input_res.error()));
+
+  if(auto const* mat = std::get_if<MatrixType>(*input_res))
+    return RuntimeValue{static_cast<NumericType>((*mat)->cols())};
+  if(auto const* df = std::get_if<DataFrameType>(*input_res))
+    return RuntimeValue{static_cast<NumericType>((*df)->get_col_count())};
+
+  return make_error(
+    ErrorCode::InvalidArgumentType, "'input' must be a matrix or dataframe."
+  );
 }
 } // namespace state::builtins::linalg

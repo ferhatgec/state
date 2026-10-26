@@ -310,6 +310,41 @@ class Registry {
     register_fn(builtin_kws(Max), stats::max_fn);
     // sum(input: array, na_rm: bool = false) @ numeric|na
     register_fn(builtin_kws(Sum), stats::sum_fn);
+    // quantile(input: array, probs: numeric|array = 0.5, na_rm: bool = false)
+    // @ numeric|array|na
+    register_fn(builtin_kws(Quantile), stats::quantile_fn);
+    // iqr(input: array, na_rm: bool = false) @ numeric|na
+    register_fn(builtin_kws(Iqr), stats::iqr_fn);
+    // skewness(input: array, na_rm: bool = false) @ numeric|na
+    register_fn(builtin_kws(Skewness), stats::skewness_fn);
+    // kurtosis(input: array, excess: bool = true, na_rm: bool = false) @
+    // numeric|na
+    register_fn(builtin_kws(Kurtosis), stats::kurtosis_fn);
+    // zscore(input: array, na_rm: bool = false) @ array
+    register_fn(builtin_kws(ZScore), stats::zscore_fn);
+    // cov(input: matrix|dataframe|array, y: array = na) @ numeric|matrix|na
+    register_fn(builtin_kws(Cov), stats::cov_fn);
+    // cor(input: matrix|dataframe|array, y: array = na, method: string =
+    // "pearson") @ numeric|matrix|na
+    register_fn(builtin_kws(Cor), stats::cor_fn);
+    // t_test(input: array, y: array = na, mu: numeric = 0.0, paired: bool =
+    // false, var_equal: bool = false, conf_level: numeric = 0.95) @ dict
+    register_fn(builtin_kws(TTest), stats::t_test_fn);
+    // chisq_test(input: array|matrix, expected: array = na) @ dict
+    register_fn(builtin_kws(ChiSqTest), stats::chisq_test_fn);
+    // anova(input: array, groups: array = na) @ dict
+    register_fn(builtin_kws(Anova), stats::anova_fn);
+    // normality_test(input: array, na_rm: bool = false) @ dict
+    register_fn(builtin_kws(NormalityTest), stats::normality_test_fn);
+    // mse(input: matrix|array, predicted: matrix|array) @ numeric
+    register_fn(builtin_kws(Mse), stats::mse_fn);
+    // rmse(input: matrix|array, predicted: matrix|array) @ numeric
+    register_fn(builtin_kws(Rmse), stats::rmse_fn);
+    // mae(input: matrix|array, predicted: matrix|array) @ numeric
+    register_fn(builtin_kws(Mae), stats::mae_fn);
+    // r2_score(input: matrix|array, predicted: matrix|array) @ numeric
+    register_fn(builtin_kws(R2Score), stats::r2_score_fn);
+
     // dnorm(input: numeric|na, mean: numeric = 0.0, sd: numeric = 1.0) @
     // numeric|na
     register_fn(builtin_kws(DNorm), stats::dnorm_fn);
@@ -516,6 +551,13 @@ class Registry {
     register_fn(builtin_kws(Svd), linalg::svd_fn);
     // lm(x: matrix, y: matrix, intercept: bool = true) @ dict
     register_fn(builtin_kws(Lm), linalg::lm_fn);
+    // predict(input: dict, x: matrix) @ matrix
+    register_fn(builtin_kws(Predict), linalg::predict_fn);
+    // nrow(input: matrix|dataframe) @ numeric
+    register_fn(builtin_kws(NRow), linalg::nrow_fn);
+    // ncol(input: matrix|dataframe) @ numeric
+    register_fn(builtin_kws(NCol), linalg::ncol_fn);
+
     // nrow(input: matrix) @ numeric
     register_fn(builtin_kws(NRow), linalg::nrow_fn);
     // ncol(input: matrix) @ numeric

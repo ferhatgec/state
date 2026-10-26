@@ -41,9 +41,12 @@ enum class BuiltinFunctions : std::uint16_t {
   DiGamma, TriGamma, BetaFunc, Zeta, Legendre,
   SetSeed, RandInt, Sample, Shuffle, TrainTestSplit,
   DropNa, Mean, Median, Var, Sd, Min, Max, Sum,
+  Quantile, Iqr, Skewness, Kurtosis, ZScore,
+  Cov, Cor, TTest, ChiSqTest, Anova, NormalityTest,
+  Mse, Rmse, Mae, R2Score,
 
   // builtins/linalg.cppm
-  Transpose, Inverse, Trace, Matmul, Solve, Eigen, Svd, Lm, NRow, NCol, Submatrix,
+  Transpose, Inverse, Trace, Matmul, Solve, Eigen, Svd, Lm, Predict, NRow, NCol, Submatrix,
 
   // builtins/utils.cppm
   Copy, Get, Set, Len, TypeOf, Seq, ForEach, Map, Filter, Collect, Select,
@@ -87,9 +90,12 @@ constexpr auto builtin_func_kws = std::to_array<std::string_view>({
   "digamma", "trigamma", "beta_func", "zeta", "legendre",
   "set_seed", "rand_int", "sample", "shuffle", "train_test_split",
   "drop_na", "mean", "median", "var", "sd", "min", "max", "sum",
+  "quantile", "iqr", "skewness", "kurtosis", "zscore",
+  "cov", "cor", "t_test", "chisq_test", "anova", "normality_test",
+  "mse", "rmse", "mae", "r2_score",
 
   // builtins/linalg.cppm
-  "transpose", "inverse", "trace", "matmul", "solve", "eigen", "svd", "lm", "nrow", "ncol", "submatrix",
+  "transpose", "inverse", "trace", "matmul", "solve", "eigen", "svd", "lm", "predict", "nrow", "ncol", "submatrix",
 
   // builtins/utils.cppm
   "copy", "get", "set", "len", "type_of", "seq", "for_each", "map", "filter", "collect", "select",
