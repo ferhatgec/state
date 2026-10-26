@@ -84,6 +84,8 @@ class UserCallable : public Callable {
 class Interpreter {
   std::shared_ptr<Environment> globals_;
   Registry registry_;
+  std::string_view source_;
+
   // clang-format off
   std::unordered_map<
     std::string_view,
@@ -96,7 +98,8 @@ class Interpreter {
   using StmtResult = Expected<std::optional<RuntimeValue>>;
 
  public:
-  Interpreter() : globals_{std::make_shared<Environment>()} {}
+  Interpreter(std::string_view source)
+      : globals_{std::make_shared<Environment>()}, source_{source} {}
 
   [[nodiscard]] auto execute(std::vector<Decl> const& ast) -> Expected<void> {
     for(auto const& decl : ast) {
@@ -719,11 +722,15 @@ class Interpreter {
 
   [[nodiscard]] auto execute_stmt_impl(LetStmt const& stmt) -> StmtResult {
     auto val = evaluate(stmt.value);
-    if(!val)
+    if(!val) {
+      val.error().attach_location(stmt.line, stmt.column, stmt.name, source_);
       return std::unexpected(std::move(val.error()));
+    }
 
-    if(auto chk = check_type(stmt.name, stmt.type_mask, *val); !chk)
+    if(auto chk = check_type(stmt.name, stmt.type_mask, *val); !chk) {
+      chk.error().attach_location(stmt.line, stmt.column, stmt.name, source_);
       return std::unexpected(std::move(chk.error()));
+    }
 
     globals_->define(stmt.name, std::move(*val));
     return std::nullopt;
@@ -731,8 +738,10 @@ class Interpreter {
 
   [[nodiscard]] auto execute_stmt_impl(ReturnStmt const& stmt) -> StmtResult {
     auto val = evaluate(stmt.value);
-    if(!val)
+    if(!val) {
+      val.error().attach_location(stmt.line, stmt.column, "return", source_);
       return std::unexpected(std::move(val.error()));
+    }
 
     return std::optional<RuntimeValue>{std::move(*val)};
   }
@@ -772,11 +781,13 @@ class Interpreter {
     if(auto const it = registry_.find(expr.name); it != registry_.end()) {
       return RuntimeValue{LambdaType{it->second}};
     }
-    return make_error(
+    auto err = make_error(
       ErrorCode::UndefinedSymbol,
       "undefined variable or function: '{}'.",
       expr.name
     );
+    err.error().attach_location(expr.line, expr.column, expr.name, source_);
+    return err;
   }
 
   [[nodiscard]] auto evaluate_impl(std::unique_ptr<BinaryExpr> const& expr)
@@ -789,7 +800,13 @@ class Interpreter {
     if(!right_res)
       return right_res;
 
-    return eval_binary_val(expr->op, *left_res, *right_res);
+    auto res = eval_binary_val(expr->op, *left_res, *right_res);
+    if(!res) {
+      res.error().attach_location(
+        expr->op.line, expr->op.column, expr->op.spelling, source_
+      );
+    }
+    return res;
   }
 
   [[nodiscard]] auto evaluate_impl(std::unique_ptr<UnaryExpr> const& expr)
@@ -798,7 +815,13 @@ class Interpreter {
     if(!right_res)
       return right_res;
 
-    return eval_unary_val(expr->op, *right_res);
+    auto res = eval_unary_val(expr->op, *right_res);
+    if(!res) {
+      res.error().attach_location(
+        expr->op.line, expr->op.column, expr->op.spelling, source_
+      );
+    }
+    return res;
   }
 
   [[nodiscard]] auto evaluate_impl(std::unique_ptr<LambdaExpr> const& expr)
@@ -816,19 +839,27 @@ class Interpreter {
     } else {
       auto potential_func = globals_->get(expr->function_name);
       if(!potential_func) {
-        return make_error(
+        auto err = make_error(
           ErrorCode::UndefinedSymbol,
           "undefined function '{}'.",
           expr->function_name
         );
+        err.error().attach_location(
+          expr->line, expr->column, expr->function_name, source_
+        );
+        return err;
       }
       auto const* fn_ptr = std::get_if<LambdaType>(&*potential_func);
       if(!fn_ptr) {
-        return make_error(
+        auto err = make_error(
           ErrorCode::NotInvocable,
           "symbol '{}' is not invocable.",
           expr->function_name
         );
+        err.error().attach_location(
+          expr->line, expr->column, expr->function_name, source_
+        );
+        return err;
       }
       callable = *fn_ptr;
     }
@@ -844,7 +875,13 @@ class Interpreter {
       evaluated_args[std::move(key)] = std::move(*val_res);
     }
 
-    return callable->call(evaluated_args);
+    auto call_res = callable->call(evaluated_args);
+    if(!call_res) {
+      call_res.error().attach_location(
+        expr->line, expr->column, expr->function_name, source_
+      );
+    }
+    return call_res;
   }
 };
 

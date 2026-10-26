@@ -79,19 +79,119 @@ enum class ErrorCode : std::uint16_t {
   IoError,
 };
 
-// uses a pointer so it will stay at a constant size even if
-// we extend RuntimeError information (cold-path boxing)
+[[nodiscard]] constexpr auto error_code_name(ErrorCode code) noexcept
+  -> std::string_view {
+  using enum ErrorCode;
+  switch(code) {
+    case MissingArgument:
+      return "MissingArgument";
+    case InvalidArgumentType:
+      return "InvalidArgumentType";
+    case InvalidArgumentValue:
+      return "InvalidArgumentValue";
+    case CannotConvertType:
+      return "CannotConvertType";
+    case DimensionMismatch:
+      return "DimensionMismatch";
+    case OutOfBounds:
+      return "OutOfBounds";
+    case ColumnNotFound:
+      return "ColumnNotFound";
+    case UncollectedDataFrame:
+      return "UncollectedDataFrame";
+    case UndefinedSymbol:
+      return "UndefinedSymbol";
+    case NotInvocable:
+      return "NotInvocable";
+    case TypeMismatch:
+      return "TypeMismatch";
+    case UnsupportedOperator:
+      return "UnsupportedOperator";
+    case InvalidStateCall:
+      return "InvalidStateCall";
+    case IoError:
+      return "IoError";
+  }
+  return "RuntimeError";
+}
+
+// strips ugly MSVC/GCC/Clang template signatures from
+// std::source_location::function_name() e.g. "class std::expected<...> __cdecl
+// state::builtins::io::read_csv_fn(const ...)" -> "read_csv"
+[[nodiscard]] constexpr auto clean_cpp_func_name(std::string_view raw) noexcept
+  -> std::string_view {
+  if(raw.empty())
+    return "unknown";
+
+  // find matching '(' of the outer function parameter list from the end
+  auto paren_pos = std::string_view::npos;
+  int depth = 0;
+  for(auto i = raw.size(); i > 0UZ; --i) {
+    char const c = raw[i - 1UZ];
+    if(c == ')') {
+      ++depth;
+    } else if(c == '(') {
+      --depth;
+      if(depth == 0) {
+        paren_pos = i - 1UZ;
+        break;
+      }
+    }
+  }
+
+  if(paren_pos != std::string_view::npos) {
+    raw = raw.substr(0UZ, paren_pos);
+  }
+
+  // strip module attachment like "[state]" if present
+  if(auto const mod_pos = raw.rfind('['); mod_pos != std::string_view::npos) {
+    raw = raw.substr(0UZ, mod_pos);
+  }
+
+  // extract identifier after last '::' or space
+  auto const last_colon = raw.rfind("::");
+  auto const last_space = raw.rfind(' ');
+  auto start = 0UZ;
+  if(
+    last_colon != std::string_view::npos && last_space != std::string_view::npos
+  ) {
+    start = std::max(last_colon + 2UZ, last_space + 1UZ);
+  } else if(last_colon != std::string_view::npos) {
+    start = last_colon + 2UZ;
+  } else if(last_space != std::string_view::npos) {
+    start = last_space + 1UZ;
+  }
+  raw = raw.substr(start);
+
+  if(raw.ends_with("_fn")) {
+    raw.remove_suffix(3UZ);
+  }
+  return raw.empty() ? "runtime" : raw;
+}
+
+// uses a pointer so it will stay at a constant size (8 bytes) even with rich
+// diagnostics
 class RuntimeError {
   struct Payload {
     ErrorCode code{};
-    std::source_location loc{};
+    std::string origin;
     std::string message;
+    std::uint32_t line{0};
+    std::uint32_t column{0};
+    std::string source_line;
   };
   std::unique_ptr<Payload> payload_;
 
  public:
   RuntimeError(ErrorCode code, std::source_location loc, std::string message)
-      : payload_{std::make_unique<Payload>(code, loc, std::move(message))} {}
+      : payload_{std::make_unique<Payload>(
+          code,
+          std::string{clean_cpp_func_name(loc.function_name())},
+          std::move(message),
+          0U,
+          0U,
+          std::string{}
+        )} {}
 
   RuntimeError(RuntimeError const& other)
       : payload_{other.payload_ ? std::make_unique<Payload>(*other.payload_)
@@ -109,6 +209,56 @@ class RuntimeError {
   auto operator=(RuntimeError&&) noexcept -> RuntimeError& = default;
   ~RuntimeError() = default;
 
+  // attaches user's statE script line, column, and source line snippet
+  auto attach_location(
+    std::uint32_t line,
+    std::uint32_t column,
+    std::string_view origin_override = "",
+    std::string_view full_source = ""
+  ) -> void {
+    if(!payload_)
+      return;
+
+    if(
+      !origin_override.empty() &&
+      (payload_->origin == "runtime" || payload_->origin == "operator()" ||
+       payload_->origin == "evaluate_impl" ||
+       payload_->origin == "get_req_arg" ||
+       payload_->origin == "get_req_typed" ||
+       payload_->origin == "get_opt_typed")
+    ) {
+      payload_->origin = std::string{origin_override};
+    }
+
+    if(payload_->line == 0U && line > 0U) {
+      payload_->line = line;
+      payload_->column = column;
+
+      if(!full_source.empty()) {
+        std::uint32_t cur_line = 1U;
+        auto line_start = 0UZ;
+        while(cur_line < line && line_start < full_source.size()) {
+          auto const nl = full_source.find('\n', line_start);
+          if(nl == std::string_view::npos) {
+            line_start = full_source.size();
+            break;
+          }
+          line_start = nl + 1UZ;
+          ++cur_line;
+        }
+        if(cur_line == line && line_start < full_source.size()) {
+          auto line_end = full_source.find('\n', line_start);
+          if(line_end == std::string_view::npos)
+            line_end = full_source.size();
+          auto snippet = full_source.substr(line_start, line_end - line_start);
+          if(!snippet.empty() && snippet.back() == '\r')
+            snippet.remove_suffix(1UZ);
+          payload_->source_line = std::string{snippet};
+        }
+      }
+    }
+  }
+
   [[nodiscard]] auto code() const noexcept -> ErrorCode {
     return payload_ ? payload_->code : ErrorCode::InvalidStateCall;
   }
@@ -117,18 +267,66 @@ class RuntimeError {
     return payload_ ? std::string_view{payload_->message} : "";
   }
 
-  [[nodiscard]] auto location() const noexcept -> std::source_location {
-    return payload_ ? payload_->loc : std::source_location{};
+  [[nodiscard]] auto line() const noexcept -> std::uint32_t {
+    return payload_ ? payload_->line : 0U;
+  }
+
+  [[nodiscard]] auto column() const noexcept -> std::uint32_t {
+    return payload_ ? payload_->column : 0U;
   }
 
   [[nodiscard]] auto format() const -> std::string {
     if(!payload_)
       return "[E999] unknown error";
+
+    auto const code_num = std::to_underlying(payload_->code);
+    auto const code_str = error_code_name(payload_->code);
+
+    if(payload_->line > 0U) {
+      std::string out = std::format(
+        "[E{:03d}: {}] at line {}, col {} (in '{}'):\n",
+        code_num,
+        code_str,
+        payload_->line,
+        payload_->column,
+        payload_->origin
+      );
+      if(!payload_->source_line.empty()) {
+        auto const line_num_str = std::format("{}", payload_->line);
+        auto const pad_width = std::max<std::size_t>(3UZ, line_num_str.size());
+        auto const caret_offset =
+          payload_->column > 0U
+            ? static_cast<std::size_t>(payload_->column - 1U)
+            : 0UZ;
+        auto const underline_len = std::min<std::size_t>(
+          payload_->origin.size() > 1UZ ? payload_->origin.size() - 1UZ : 0UZ,
+          payload_->source_line.size() > caret_offset
+            ? payload_->source_line.size() - caret_offset - 1UZ
+            : 0UZ
+        );
+
+        std::format_to(
+          std::back_inserter(out),
+          " {:>{}} | {}\n {:>{}} | {:>{}}^{}\n",
+          payload_->line,
+          pad_width,
+          payload_->source_line,
+          "",
+          pad_width,
+          "",
+          caret_offset,
+          std::string(underline_len, '~')
+        );
+      }
+      std::format_to(std::back_inserter(out), "  -> {}", payload_->message);
+      return out;
+    }
+
     return std::format(
-      "[E{:03d}] ({}:{}) error: {}",
-      std::to_underlying(payload_->code),
-      payload_->loc.function_name(),
-      payload_->loc.line(),
+      "[E{:03d}: {}] (in '{}'): {}",
+      code_num,
+      code_str,
+      payload_->origin,
       payload_->message
     );
   }
@@ -214,7 +412,7 @@ struct Callable {
 
 // safe alternative to std::get<T>(ArgsMap::at())
 template <typename T>
-[[nodiscard]] inline auto get_req_typed(
+[[nodiscard]] auto get_req_typed(
   ArgsMap const& args,
   std::string_view key,
   std::source_location loc = std::source_location::current()
@@ -237,7 +435,7 @@ template <typename T>
 
 // safe alternative for optional typed arguments
 template <typename T>
-[[nodiscard]] inline auto get_opt_typed(
+[[nodiscard]] auto get_opt_typed(
   ArgsMap const& args,
   std::string_view key,
   T default_val,

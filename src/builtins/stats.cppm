@@ -202,8 +202,8 @@ struct NumericArrayExtract {
 
 [[nodiscard]] auto extract_metric_pairs(ArgsMap const& args)
   -> Expected<std::pair<std::vector<double>, std::vector<double>>> {
-  auto const act_key =
-    args.contains("actual") ? std::string_view{"actual"} : std::string_view{"input"};
+  auto const act_key = args.contains("actual") ? std::string_view{"actual"}
+                                               : std::string_view{"input"};
   auto const act_res = get_req_arg(args, act_key);
   if(!act_res)
     return std::unexpected(std::move(act_res.error()));
@@ -226,7 +226,8 @@ struct NumericArrayExtract {
           out.push_back(*n);
         else
           return make_error(
-            ErrorCode::InvalidArgumentType, "metric array elements must be numeric."
+            ErrorCode::InvalidArgumentType,
+            "metric array elements must be numeric."
           );
       }
       return out;
@@ -1807,9 +1808,7 @@ export namespace state::builtins::stats {
     auto const lower = static_cast<std::size_t>(std::floor(pos));
     auto const upper = static_cast<std::size_t>(std::ceil(pos));
     double const weight = pos - static_cast<double>(lower);
-    return RuntimeValue{
-      (vec[lower] * (1.0 - weight)) + (vec[upper] * weight)
-    };
+    return RuntimeValue{(vec[lower] * (1.0 - weight)) + (vec[upper] * weight)};
   };
 
   if(auto const it = args.find("probs"); it != args.end()) {
@@ -1873,8 +1872,8 @@ export namespace state::builtins::stats {
   double const n = static_cast<double>(vec.size());
   double const mean = std::accumulate(vec.begin(), vec.end(), 0.0) / n;
 
-  double m2 = 0.0;
-  double m3 = 0.0;
+  double m2{0.0};
+  double m3{0.0};
   for(double const x : vec) {
     double const d = x - mean;
     double const d2 = d * d;
@@ -1904,8 +1903,8 @@ export namespace state::builtins::stats {
   double const n = static_cast<double>(vec.size());
   double const mean = std::accumulate(vec.begin(), vec.end(), 0.0) / n;
 
-  double m2 = 0.0;
-  double m4 = 0.0;
+  double m2{0.0};
+  double m4{0.0};
   for(double const x : vec) {
     double const d = x - mean;
     double const d2 = d * d;
@@ -1953,10 +1952,9 @@ export namespace state::builtins::stats {
     return RuntimeValue{std::make_shared<Array>(std::move(all_na))};
   }
 
-  double const mean =
-    std::accumulate(valid.begin(), valid.end(), 0.0) /
-    static_cast<double>(valid.size());
-  double sq = 0.0;
+  double const mean = std::accumulate(valid.begin(), valid.end(), 0.0) /
+                      static_cast<double>(valid.size());
+  double sq{0.0};
   for(double const x : valid)
     sq += (x - mean) * (x - mean);
   double const sd = std::sqrt(sq / static_cast<double>(valid.size() - 1UZ));
@@ -1964,7 +1962,9 @@ export namespace state::builtins::stats {
   auto out = std::make_shared<Array>();
   for(auto const& v : vec) {
     if(auto const* n = std::get_if<NumericType>(&v)) {
-      out->push(sd > 0.0 ? RuntimeValue{(*n - mean) / sd} : RuntimeValue{NaType{}});
+      out->push(
+        sd > 0.0 ? RuntimeValue{(*n - mean) / sd} : RuntimeValue{NaType{}}
+      );
     } else {
       out->push(NaType{});
     }
@@ -1997,13 +1997,17 @@ export namespace state::builtins::stats {
     std::vector<double> x_clean{};
     std::vector<double> y_clean{};
     for(auto i = 0UZ; i < xv.size(); ++i) {
-      if(std::holds_alternative<NaType>(xv[i]) || std::holds_alternative<NaType>(yv[i]))
+      if(
+        std::holds_alternative<NaType>(xv[i]) ||
+        std::holds_alternative<NaType>(yv[i])
+      )
         continue;
       auto const* xn = std::get_if<NumericType>(&xv[i]);
       auto const* yn = std::get_if<NumericType>(&yv[i]);
       if(!xn || !yn) {
         return make_error(
-          ErrorCode::InvalidArgumentType, "cov arrays must contain numeric values."
+          ErrorCode::InvalidArgumentType,
+          "cov arrays must contain numeric values."
         );
       }
       x_clean.push_back(*xn);
@@ -2016,7 +2020,7 @@ export namespace state::builtins::stats {
     auto const n = static_cast<double>(x_clean.size());
     double const mx = std::accumulate(x_clean.begin(), x_clean.end(), 0.0) / n;
     double const my = std::accumulate(y_clean.begin(), y_clean.end(), 0.0) / n;
-    double cov_sum = 0.0;
+    double cov_sum{0.0};
     for(auto i = 0UZ; i < x_clean.size(); ++i)
       cov_sum += (x_clean[i] - mx) * (y_clean[i] - my);
 
@@ -2089,8 +2093,7 @@ export namespace state::builtins::stats {
 }
 
 [[nodiscard]] auto cor_fn(ArgsMap const& args) -> Expected<RuntimeValue> {
-  auto const method_res =
-    get_opt_typed<StringType>(args, "method", "pearson");
+  auto const method_res = get_opt_typed<StringType>(args, "method", "pearson");
   if(!method_res)
     return std::unexpected(std::move(method_res.error()));
 
@@ -2147,13 +2150,17 @@ export namespace state::builtins::stats {
     std::vector<double> x_clean{};
     std::vector<double> y_clean{};
     for(auto i = 0UZ; i < xv.size(); ++i) {
-      if(std::holds_alternative<NaType>(xv[i]) || std::holds_alternative<NaType>(yv[i]))
+      if(
+        std::holds_alternative<NaType>(xv[i]) ||
+        std::holds_alternative<NaType>(yv[i])
+      )
         continue;
       auto const* xn = std::get_if<NumericType>(&xv[i]);
       auto const* yn = std::get_if<NumericType>(&yv[i]);
       if(!xn || !yn) {
         return make_error(
-          ErrorCode::InvalidArgumentType, "cor arrays must contain numeric values."
+          ErrorCode::InvalidArgumentType,
+          "cor arrays must contain numeric values."
         );
       }
       x_clean.push_back(*xn);
@@ -2171,9 +2178,9 @@ export namespace state::builtins::stats {
     auto const n = static_cast<double>(x_clean.size());
     double const mx = std::accumulate(x_clean.begin(), x_clean.end(), 0.0) / n;
     double const my = std::accumulate(y_clean.begin(), y_clean.end(), 0.0) / n;
-    double num {0.0};
-    double dx2 {0.0};
-    double dy2 {0.0};
+    double num{0.0};
+    double dx2{0.0};
+    double dy2{0.0};
     for(auto i = 0UZ; i < x_clean.size(); ++i) {
       double const dx = x_clean[i] - mx;
       double const dy = y_clean[i] - my;
@@ -2200,7 +2207,8 @@ export namespace state::builtins::stats {
     if(auto const* m_ptr = std::get_if<MatrixType>(*input_res)) {
       raw_mat = **m_ptr;
     } else if(auto const* df_ptr = std::get_if<DataFrameType>(*input_res)) {
-      auto col_df = (*df_ptr)->has_collected() ? *df_ptr : (*df_ptr)->collect().value();
+      auto col_df =
+        (*df_ptr)->has_collected() ? *df_ptr : (*df_ptr)->collect().value();
       std::vector<std::vector<double>> num_cols;
       for(auto const& cn : col_df->get_col_names()) {
         auto span = col_df->get_column(cn).value();
@@ -2209,7 +2217,10 @@ export namespace state::builtins::stats {
         for(auto const& v : span) {
           if(auto const* n = std::get_if<NumericType>(&v))
             col_vals.push_back(*n);
-          else { ok = false; break; }
+          else {
+            ok = false;
+            break;
+          }
         }
         if(ok && !col_vals.empty())
           num_cols.push_back(compute_ranks(col_vals));
@@ -2220,12 +2231,13 @@ export namespace state::builtins::stats {
       );
       for(auto c = 0UZ; c < num_cols.size(); ++c)
         for(auto r = 0UZ; r < num_cols[c].size(); ++r)
-          raw_mat(static_cast<Eigen::Index>(r), static_cast<Eigen::Index>(c)) = num_cols[c][r];
+          raw_mat(static_cast<Eigen::Index>(r), static_cast<Eigen::Index>(c)) =
+            num_cols[c][r];
     } else {
       raw_mat = cov_mat;
     }
     if(auto const* m_ptr = std::get_if<MatrixType>(*input_res)) {
-      for(Eigen::Index c {0}; c < raw_mat.cols(); ++c) {
+      for(Eigen::Index c{0}; c < raw_mat.cols(); ++c) {
         std::vector<double> col_v(static_cast<std::size_t>(raw_mat.rows()));
         for(Eigen::Index r = 0; r < raw_mat.rows(); ++r)
           col_v[static_cast<std::size_t>(r)] = raw_mat(r, c);
@@ -2235,7 +2247,8 @@ export namespace state::builtins::stats {
       }
     }
     Eigen::MatrixXd centered = raw_mat.rowwise() - raw_mat.colwise().mean();
-    cov_mat = (centered.adjoint() * centered) / static_cast<double>(raw_mat.rows() - 1);
+    cov_mat =
+      (centered.adjoint() * centered) / static_cast<double>(raw_mat.rows() - 1);
   }
 
   auto const p = cov_mat.rows();
@@ -2281,7 +2294,8 @@ export namespace state::builtins::stats {
     );
   }
 
-  auto extract_clean = [](ArrayType const& arr) -> Expected<std::vector<double>> {
+  auto extract_clean =
+    [](ArrayType const& arr) -> Expected<std::vector<double>> {
     std::vector<double> out;
     for(auto const& v : arr->get_vec()) {
       if(std::holds_alternative<NaType>(v))
@@ -2303,8 +2317,10 @@ export namespace state::builtins::stats {
 
   bool has_y{false};
   std::vector<double> y;
-  if(auto const it = args.find("y");
-     it != args.end() && !std::holds_alternative<NaType>(it->second)) {
+  if(
+    auto const it = args.find("y");
+    it != args.end() && !std::holds_alternative<NaType>(it->second)
+  ) {
     if(auto const* y_arr = std::get_if<ArrayType>(&it->second)) {
       auto y_clean_res = extract_clean(*y_arr);
       if(!y_clean_res)
@@ -2313,15 +2329,16 @@ export namespace state::builtins::stats {
       has_y = true;
     } else {
       return make_error(
-        ErrorCode::InvalidArgumentType, "argument 'y' in t_test must be an array."
+        ErrorCode::InvalidArgumentType,
+        "argument 'y' in t_test must be an array."
       );
     }
   }
 
-  double t_stat = 0.0;
-  double df = 0.0;
-  double se = 0.0;
-  double estimate = 0.0;
+  double t_stat{0.0};
+  double df{0.0};
+  double se{0.0};
+  double estimate{0.0};
 
   if(!has_y || *paired_res) {
     std::vector<double> diffs;
@@ -2347,7 +2364,7 @@ export namespace state::builtins::stats {
 
     double const n = static_cast<double>(diffs.size());
     estimate = std::accumulate(diffs.begin(), diffs.end(), 0.0) / n;
-    double sq = 0.0;
+    double sq{0.0};
     for(double const v : diffs)
       sq += (v - estimate) * (v - estimate);
     double const var = sq / (n - 1.0);
@@ -2367,9 +2384,11 @@ export namespace state::builtins::stats {
     double const m2 = std::accumulate(y.begin(), y.end(), 0.0) / n2;
     estimate = m1 - m2;
 
-    double sq1 = 0.0, sq2 = 0.0;
-    for(double const v : x) sq1 += (v - m1) * (v - m1);
-    for(double const v : y) sq2 += (v - m2) * (v - m2);
+    double sq1 = 0.0, sq2{0.0};
+    for(double const v : x)
+      sq1 += (v - m1) * (v - m1);
+    for(double const v : y)
+      sq2 += (v - m2) * (v - m2);
     double const v1 = sq1 / (n1 - 1.0);
     double const v2 = sq2 / (n2 - 1.0);
 
@@ -2413,8 +2432,8 @@ export namespace state::builtins::stats {
   if(!input_res)
     return std::unexpected(std::move(input_res.error()));
 
-  double chisq_stat = 0.0;
-  double df = 0.0;
+  double chisq_stat{0.0};
+  double df{0.0};
 
   // 1D goodness-of-fit test on array
   if(auto const* obs_arr = std::get_if<ArrayType>(*input_res)) {
@@ -2423,7 +2442,8 @@ export namespace state::builtins::stats {
       if(auto const* n = std::get_if<NumericType>(&v)) {
         if(*n < 0.0) {
           return make_error(
-            ErrorCode::InvalidArgumentValue, "observed counts must be non-negative."
+            ErrorCode::InvalidArgumentValue,
+            "observed counts must be non-negative."
           );
         }
         obs.push_back(*n);
@@ -2435,15 +2455,20 @@ export namespace state::builtins::stats {
     }
     if(obs.size() < 2UZ) {
       return make_error(
-        ErrorCode::DimensionMismatch, "chisq_test requires at least 2 categories."
+        ErrorCode::DimensionMismatch,
+        "chisq_test requires at least 2 categories."
       );
     }
 
     double const total_obs = std::accumulate(obs.begin(), obs.end(), 0.0);
-    std::vector<double> exp_counts(obs.size(), total_obs / static_cast<double>(obs.size()));
+    std::vector<double> exp_counts(
+      obs.size(), total_obs / static_cast<double>(obs.size())
+    );
 
-    if(auto const it = args.find("expected");
-       it != args.end() && !std::holds_alternative<NaType>(it->second)) {
+    if(
+      auto const it = args.find("expected");
+      it != args.end() && !std::holds_alternative<NaType>(it->second)
+    ) {
       auto const* exp_arr = std::get_if<ArrayType>(&it->second);
       if(!exp_arr || (*exp_arr)->get_vec().size() != obs.size()) {
         return make_error(
@@ -2451,7 +2476,7 @@ export namespace state::builtins::stats {
           "'expected' must be a numeric array of the same length as 'input'."
         );
       }
-      double total_exp = 0.0;
+      double total_exp{0.0};
       for(auto i = 0UZ; i < obs.size(); ++i) {
         auto const* en = std::get_if<NumericType>(&(*exp_arr)->get_vec()[i]);
         if(!en || *en <= 0.0) {
@@ -2486,7 +2511,8 @@ export namespace state::builtins::stats {
     double const grand_total = mat.sum();
     if(grand_total <= 0.0) {
       return make_error(
-        ErrorCode::InvalidArgumentValue, "contingency table sum must be positive."
+        ErrorCode::InvalidArgumentValue,
+        "contingency table sum must be positive."
       );
     }
     Eigen::VectorXd row_sums = mat.rowwise().sum();
@@ -2528,8 +2554,10 @@ export namespace state::builtins::stats {
   std::vector<std::vector<double>> group_samples;
   auto const& in_vec = (**input_res)->get_vec();
 
-  if(auto const grp_it = args.find("groups");
-     grp_it != args.end() && !std::holds_alternative<NaType>(grp_it->second)) {
+  if(
+    auto const grp_it = args.find("groups");
+    grp_it != args.end() && !std::holds_alternative<NaType>(grp_it->second)
+  ) {
     auto const* grp_arr = std::get_if<ArrayType>(&grp_it->second);
     if(!grp_arr || (*grp_arr)->get_vec().size() != in_vec.size()) {
       return make_error(
@@ -2540,12 +2568,16 @@ export namespace state::builtins::stats {
     auto const& g_vec = (*grp_arr)->get_vec();
     std::unordered_map<std::string, std::size_t> grp_map;
     for(auto i = 0UZ; i < in_vec.size(); ++i) {
-      if(std::holds_alternative<NaType>(in_vec[i]) || std::holds_alternative<NaType>(g_vec[i]))
+      if(
+        std::holds_alternative<NaType>(in_vec[i]) ||
+        std::holds_alternative<NaType>(g_vec[i])
+      )
         continue;
       auto const* n = std::get_if<NumericType>(&in_vec[i]);
       if(!n) {
         return make_error(
-          ErrorCode::InvalidArgumentType, "'input' values in anova must be numeric."
+          ErrorCode::InvalidArgumentType,
+          "'input' values in anova must be numeric."
         );
       }
       std::string const key = to_string(g_vec[i]);
@@ -2563,7 +2595,8 @@ export namespace state::builtins::stats {
       if(!sub_arr) {
         return make_error(
           ErrorCode::InvalidArgumentType,
-          "anova expects either an array of arrays or 'input' + 'groups' arrays."
+          "anova expects either an array of arrays or 'input' + 'groups' "
+          "arrays."
         );
       }
       std::vector<double> g;
@@ -2578,12 +2611,13 @@ export namespace state::builtins::stats {
 
   if(group_samples.size() < 2UZ) {
     return make_error(
-      ErrorCode::DimensionMismatch, "anova requires at least 2 non-empty groups."
+      ErrorCode::DimensionMismatch,
+      "anova requires at least 2 non-empty groups."
     );
   }
 
-  std::size_t total_n = 0UZ;
-  double grand_sum = 0.0;
+  auto total_n = 0UZ;
+  double grand_sum{0.0};
   for(auto const& g : group_samples) {
     total_n += g.size();
     grand_sum += std::accumulate(g.begin(), g.end(), 0.0);
@@ -2599,8 +2633,8 @@ export namespace state::builtins::stats {
   }
 
   double const grand_mean = grand_sum / static_cast<double>(total_n);
-  double ss_between = 0.0;
-  double ss_within = 0.0;
+  double ss_between{0.0};
+  double ss_within{0.0};
 
   for(auto const& g : group_samples) {
     double const gn = static_cast<double>(g.size());
@@ -2647,7 +2681,7 @@ export namespace state::builtins::stats {
   double const n = static_cast<double>(vec.size());
   double const mean = std::accumulate(vec.begin(), vec.end(), 0.0) / n;
 
-  double m2 = 0.0, m3 = 0.0, m4 = 0.0;
+  double m2 = 0.0, m3 = 0.0, m4{0.0};
   for(double const x : vec) {
     double const d = x - mean;
     double const d2 = d * d;
@@ -2661,7 +2695,8 @@ export namespace state::builtins::stats {
 
   double const skew = (m2 > 0.0) ? (m3 / std::pow(m2, 1.5)) : 0.0;
   double const ex_kurt = (m2 > 0.0) ? ((m4 / (m2 * m2)) - 3.0) : 0.0;
-  double const jb_stat = (n / 6.0) * ((skew * skew) + (0.25 * ex_kurt * ex_kurt));
+  double const jb_stat =
+    (n / 6.0) * ((skew * skew) + (0.25 * ex_kurt * ex_kurt));
 
   chi_squared_distribution<double, NoThrowPolicy> dist(2.0);
   errno = 0;
@@ -2683,7 +2718,7 @@ export namespace state::builtins::stats {
     return std::unexpected(std::move(pairs.error()));
   auto const& [y_true, y_pred] = *pairs;
 
-  double sum_sq = 0.0;
+  double sum_sq{0.0};
   for(auto i = 0UZ; i < y_true.size(); ++i) {
     double const d = y_true[i] - y_pred[i];
     sum_sq += d * d;
@@ -2703,7 +2738,7 @@ export namespace state::builtins::stats {
     return std::unexpected(std::move(pairs.error()));
   auto const& [y_true, y_pred] = *pairs;
 
-  double sum_abs = 0.0;
+  double sum_abs{0.0};
   for(auto i = 0UZ; i < y_true.size(); ++i)
     sum_abs += std::abs(y_true[i] - y_pred[i]);
   return RuntimeValue{sum_abs / static_cast<double>(y_true.size())};
@@ -2715,11 +2750,10 @@ export namespace state::builtins::stats {
     return std::unexpected(std::move(pairs.error()));
   auto const& [y_true, y_pred] = *pairs;
 
-  double const mean_y =
-    std::accumulate(y_true.begin(), y_true.end(), 0.0) /
-    static_cast<double>(y_true.size());
-  double ss_res = 0.0;
-  double ss_tot = 0.0;
+  double const mean_y = std::accumulate(y_true.begin(), y_true.end(), 0.0) /
+                        static_cast<double>(y_true.size());
+  double ss_res{0.0};
+  double ss_tot{0.0};
   for(auto i = 0UZ; i < y_true.size(); ++i) {
     double const r = y_true[i] - y_pred[i];
     double const t = y_true[i] - mean_y;

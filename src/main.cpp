@@ -34,7 +34,7 @@ auto run(std::string_view code) -> void {
     return;
   }
 
-  interpreter::Interpreter interpreter{};
+  interpreter::Interpreter interpreter{code};
   if(auto res = interpreter.execute(ast); !res) {
     std::println("{}", res.error());
   }
@@ -495,6 +495,72 @@ auto main([[maybe_unused]] int argc, [[maybe_unused]] char* argv[]) -> int {
     )";
 
     run(simulation_code);
+  }
+  {
+    std::string_view inferential_code = R"(
+    state TestInferentialStats(seed_val: numeric) @ dict {
+      set_seed(seed_val);
+
+      let df: dataframe = drop_na(read_csv(file = "synthetic_data.csv"));
+
+      print("Pearson Correlation Matrix:\n%", formats=array(cor(input = df, method = "pearson")));
+
+      let tv: array    = get(input = df, cols = "TV_Budget");
+      let sales: array = get(input = df, cols = "Sales");
+      print("Cor(TV, Sales)     : %", formats=array(cor(input = tv, y = sales)));
+
+      let qs: array = quantile(input = sales, probs = array(0.1, 0.25, 0.5, 0.75, 0.9));
+      print("Sales Quantiles    : % | IQR: %", formats=array(qs, iqr(sales)));
+
+      # 2 sample Welch t-test (High vs Standard TV Budget)
+      let high_sales: array = get(input = sales, indices = tv > median(tv));
+      let low_sales: array  = get(input = sales, indices = tv <= median(tv));
+      let tt: dict          = t_test(input = high_sales, y = low_sales);
+      print("Welch t-test       : t=%, df=%, p=%",
+            formats=array(get(tt, keys="t_stat"), get(tt, keys="df"), get(tt, keys="p_value")));
+
+      # ANOVA ve normality test
+      let anova_res: dict = anova(input = array(high_sales, low_sales));
+      print("ANOVA F-test       : F=%, p=%",
+            formats=array(get(anova_res, keys="f_stat"), get(anova_res, keys="p_value")));
+
+      let norm_res: dict = normality_test(input = rnorm(100, mean = 0.0, sd = 1.0));
+      print("Normality Test(N)  : JB=%, p=%, is_normal=%",
+            formats=array(get(norm_res, keys="jb_stat"), get(norm_res, keys="p_value"), get(norm_res, keys="is_normal")));
+
+      # train/test split + OLS + predict + RMSE check
+      let split: dict         = train_test_split(input = df, ratio = 0.8);
+      let train_df: dataframe = get(split, keys = "train");
+      let test_df: dataframe  = get(split, keys = "test");
+
+      let X_train: matrix = matrix(select(train_df, cols = array("TV_Budget", "Radio_Budget")));
+      let Y_train: matrix = matrix(select(train_df, cols = "Sales"));
+      let model: dict     = lm(x = X_train, y = Y_train, intercept = true);
+
+      print("LM t-stats:\n%", formats=array(get(model, keys = "t_stats")));
+      print("LM p-values:\n%", formats=array(get(model, keys = "p_values")));
+      print("LM F-stat: % (p=%), AIC: %, BIC: %",
+            formats=array(get(model, keys="f_stat"), get(model, keys="f_p_value"),
+                          get(model, keys="aic"), get(model, keys="bic")));
+
+      let X_test: matrix = matrix(select(test_df, cols = array("TV_Budget", "Radio_Budget")));
+      let Y_test: matrix = matrix(select(test_df, cols = "Sales"));
+      let Y_pred: matrix = predict(input = model, x = X_test);
+
+      print("Test RMSE: %, Test MAE: %, Test R^2: %",
+            formats=array(rmse(Y_test, predicted = Y_pred),
+                          mae(Y_test, predicted = Y_pred),
+                          r2_score(Y_test, predicted = Y_pred)));
+
+      return model;
+    };
+
+    pipeline InferentialFlow {
+      Out <- 42.0 -> TestInferentialStats -> Return;
+    };
+    )";
+
+    run(inferential_code);
   }
   return 0;
 }

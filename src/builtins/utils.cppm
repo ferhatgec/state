@@ -1141,8 +1141,8 @@ export namespace state::builtins::utils {
       return std::unexpected(std::move(col_span_res.error()));
     auto const& col = col_span_res.value();
 
-    std::size_t valid_cnt = 0UZ;
-    std::size_t na_cnt = 0UZ;
+    auto valid_cnt = 0UZ;
+    auto na_cnt = 0UZ;
     std::vector<NumericType> nums;
     nums.reserve(col.size());
 

@@ -27,6 +27,8 @@ struct LiteralExpr {
 
 struct VariableExpr {
   std::string_view name;
+  std::uint32_t line{};
+  std::uint32_t column{};
 };
 
 // TODO: not a must but maybe flattening AST might be good approach.
@@ -63,6 +65,8 @@ struct Argument {
 struct CallExpr {
   std::string_view function_name;
   std::vector<Argument> arguments;
+  std::uint32_t line{};
+  std::uint32_t column{};
 };
 
 struct LetStmt;
@@ -86,10 +90,14 @@ struct LetStmt {
   std::string_view name;
   MaskType type_mask{};
   Expr value;
+  std::uint32_t line{};
+  std::uint32_t column{};
 };
 
 struct ReturnStmt {
   Expr value;
+  std::uint32_t line{};
+  std::uint32_t column{};
 };
 
 struct ExprStmt {
@@ -299,6 +307,7 @@ class Parser {
 
   [[nodiscard]] auto parse_let_stmt() -> LetStmt {
     advance(); // consume 'let'
+    auto const name_tok = current_;
     std::string_view name = current_.spelling;
     consume(TokenType::Identifier, "expected variable name.");
     // TODO: let x = y; should be as let x: any = y;
@@ -314,19 +323,30 @@ class Parser {
       .name = name,
       .type_mask = type_mask,
       .value = std::move(value),
+      .line = name_tok.line,
+      .column = name_tok.column,
     };
   }
 
   [[nodiscard]] auto parse_return_stmt() -> ReturnStmt {
+    auto const ret_tok = current_;
     advance(); // consume 'return'
     if(current_.type == TokenType::Semicolon) {
       advance(); // consume ';'
       // returns nan instance. equivalent of return nan();
-      return ReturnStmt{NaType{}};
+      return ReturnStmt{
+        .value = NaType{},
+        .line = ret_tok.line,
+        .column = ret_tok.column,
+      };
     }
     auto value = parse_expression();
     consume(TokenType::Semicolon, "expected ';' after return value.");
-    return ReturnStmt{std::move(value)};
+    return ReturnStmt{
+      .value = std::move(value),
+      .line = ret_tok.line,
+      .column = ret_tok.column,
+    };
   }
 
   [[nodiscard]] auto parse_block() -> std::vector<std::unique_ptr<Stmt>> {
@@ -453,9 +473,13 @@ class Parser {
         // look ahead if next is '(', it's a function call
         // for types it's cast function.
         if(current_.type == TokenType::LParen) {
-          return parse_function_call(token.spelling);
+          return parse_function_call(token);
         }
-        return VariableExpr{token.spelling};
+        return VariableExpr{
+          .name = token.spelling,
+          .line = token.line,
+          .column = token.column,
+        };
       }
 
       default: {
@@ -474,12 +498,15 @@ class Parser {
     });
   }
 
-  [[nodiscard]] auto parse_function_call(std::string_view func_name)
+  [[nodiscard]] auto parse_function_call(Token const& func_tok)
     -> std::unique_ptr<CallExpr> {
+    std::string_view const func_name = func_tok.spelling;
     consume(TokenType::LParen, "expected '(' after function name.");
     auto call = std::make_unique<CallExpr>(CallExpr{
       .function_name = func_name,
       .arguments = {},
+      .line = func_tok.line,
+      .column = func_tok.column,
     });
 
     bool is_first_arg{true};

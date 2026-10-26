@@ -158,7 +158,9 @@ class SemanticValidator {
   auto validate_expr_impl(std::unique_ptr<CallExpr> const& expr) -> void {
     if(declared_states_.contains(expr->function_name)) {
       record_error(
-        "cannot call state '{}' from inside a function/state.",
+        "at {}:{}: cannot call state '{}' from inside a function/state.",
+        expr->line,
+        expr->column,
         expr->function_name
       );
     } else if(!std::ranges::contains(
@@ -166,10 +168,17 @@ class SemanticValidator {
               )) {
       auto const it = declared_funcs_.find(expr->function_name);
       if(it == declared_funcs_.end()) {
-        record_error("undefined function '{}'.", expr->function_name);
+        record_error(
+          "at {}:{}: undefined function '{}'.",
+          expr->line,
+          expr->column,
+          expr->function_name
+        );
       } else if(expr->arguments.size() != it->second) {
         record_error(
-          "function '{}' expects {} arguments, but {} given.",
+          "at {}:{}: function '{}' expects {} arguments, but {} given.",
+          expr->line,
+          expr->column,
           expr->function_name,
           it->second,
           expr->arguments.size()

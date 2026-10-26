@@ -21,7 +21,8 @@ using NoThrowPolicy = boost::math::policies::policy<
   boost::math::policies::domain_error<boost::math::policies::errno_on_error>,
   boost::math::policies::pole_error<boost::math::policies::errno_on_error>,
   boost::math::policies::overflow_error<boost::math::policies::errno_on_error>,
-  boost::math::policies::evaluation_error<boost::math::policies::errno_on_error>>;
+  boost::math::policies::evaluation_error<
+    boost::math::policies::errno_on_error>>;
 } // namespace
 } // namespace state::builtins::linalg
 
@@ -61,9 +62,9 @@ export namespace state::builtins::linalg {
 
     // dataframe -> nxm matrix
     if(auto const* df_ptr = std::get_if<DataFrameType>(&val)) {
-      auto const col_df_res =
-        (*df_ptr)->has_collected() ? Expected<DataFrameType>{*df_ptr}
-                                   : (*df_ptr)->collect();
+      auto const col_df_res = (*df_ptr)->has_collected()
+                                ? Expected<DataFrameType>{*df_ptr}
+                                : (*df_ptr)->collect();
       if(!col_df_res)
         return std::unexpected(std::move(col_df_res.error()));
       auto const& df = *col_df_res;
@@ -396,9 +397,11 @@ export namespace state::builtins::linalg {
   double const adj_r_squared =
     1.0 - ((1.0 - r_squared) * (n_d - 1.0) / df_resid);
 
-  Eigen::MatrixXd xt_x_inv = (x.transpose() * x).completeOrthogonalDecomposition().pseudoInverse();
+  Eigen::MatrixXd xt_x_inv =
+    (x.transpose() * x).completeOrthogonalDecomposition().pseudoInverse();
   double const s_squared = ss_res / df_resid;
-  Eigen::MatrixXd se_beta = (s_squared * xt_x_inv).diagonal().cwiseMax(0.0).cwiseSqrt();
+  Eigen::MatrixXd se_beta =
+    (s_squared * xt_x_inv).diagonal().cwiseMax(0.0).cwiseSqrt();
 
   // t-statistics and two-sided p-values for each coefficient
   Eigen::MatrixXd t_stats(k, 1);
@@ -413,7 +416,8 @@ export namespace state::builtins::linalg {
       t_stats(j, 0) = t_val;
       errno = 0;
       double const p_val =
-        2.0 * boost::math::cdf(boost::math::complement(t_dist, std::abs(t_val)));
+        2.0 *
+        boost::math::cdf(boost::math::complement(t_dist, std::abs(t_val)));
       p_values(j, 0) = (errno == 0) ? p_val : 0.0;
       errno = 0;
     } else {
@@ -424,7 +428,7 @@ export namespace state::builtins::linalg {
 
   // overall F-statistic and p-value
   double const df_model = intercept ? (k_d - 1.0) : k_d;
-  double f_stat {0.0};
+  double f_stat{0.0};
   double f_p_value = 1.0;
   if(df_model > 0.0 && s_squared > 0.0) {
     double const ss_reg = std::max(0.0, ss_tot - ss_res);
@@ -442,10 +446,10 @@ export namespace state::builtins::linalg {
   // information criteria
   constexpr double two_pi_e = 2.0 * std::numbers::pi * std::numbers::e;
   double const sigma2_mle = std::max(1e-300, ss_res / n_d);
-  double const log_lik = -0.5 * n_d * std::log( two_pi_e * sigma2_mle );
+  double const log_lik = -0.5 * n_d * std::log(two_pi_e * sigma2_mle);
   double const num_params = k_d + 1.0; // beta + error variance
   double const aic = (2.0 * num_params) - (2.0 * log_lik);
-  double const bic = ( std::log(n_d) * num_params ) - (2.0 * log_lik);
+  double const bic = (std::log(n_d) * num_params) - (2.0 * log_lik);
 
   auto result = std::make_shared<state::data_structs::Dict>();
   result->set(
@@ -465,8 +469,7 @@ export namespace state::builtins::linalg {
     RuntimeValue{std::make_shared<Eigen::MatrixXd>(std::move(p_values))}
   );
   result->set(
-    "fitted",
-    RuntimeValue{std::make_shared<Eigen::MatrixXd>(std::move(y_hat))}
+    "fitted", RuntimeValue{std::make_shared<Eigen::MatrixXd>(std::move(y_hat))}
   );
   result->set(
     "residuals",
@@ -485,8 +488,8 @@ export namespace state::builtins::linalg {
 
 // predicts target values given a trained model dict and feature matrix X
 [[nodiscard]] auto predict_fn(ArgsMap const& args) -> Expected<RuntimeValue> {
-  auto const model_key =
-    args.contains("model") ? std::string_view{"model"} : std::string_view{"input"};
+  auto const model_key = args.contains("model") ? std::string_view{"model"}
+                                                : std::string_view{"input"};
   auto const model_res = get_req_typed<DictType>(args, model_key);
   if(!model_res)
     return std::unexpected(std::move(model_res.error()));
@@ -508,8 +511,10 @@ export namespace state::builtins::linalg {
   auto const& beta = **beta_ptr;
 
   bool has_intercept{false};
-  if(auto const int_val = model->get("intercept");
-     auto const* b = std::get_if<BooleanType>(&int_val)) {
+  if(
+    auto const int_val = model->get("intercept");
+    auto const* b = std::get_if<BooleanType>(&int_val)
+  ) {
     has_intercept = *b;
   } else if(x_raw.cols() + 1 == beta.rows()) {
     has_intercept = true;
