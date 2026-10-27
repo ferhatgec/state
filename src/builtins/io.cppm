@@ -2,6 +2,8 @@
 // Copyright (c) 2026 Ferhat Geçdoğan.
 // This file is part of statE.
 //
+module;
+#include <Eigen/Dense>
 export module builtins:io;
 
 import std;
@@ -10,6 +12,25 @@ import ccssvv;
 
 using namespace state::runtime_value;
 using namespace state::data_structs;
+
+namespace state::builtins::io {
+namespace {
+[[nodiscard]] auto csv_escape(std::string_view s) -> std::string {
+  if(s.find_first_of(",\"\r\n") == std::string_view::npos) {
+    return std::string{s};
+  }
+  std::string out = "\"";
+  for(char const c : s) {
+    if(c == '"')
+      out += "\"\"";
+    else
+      out.push_back(c);
+  }
+  out.push_back('"');
+  return out;
+}
+} // namespace
+} // namespace state::builtins::io
 
 export namespace state::builtins::io {
 
@@ -56,7 +77,6 @@ export namespace state::builtins::io {
       }
 
       std::string_view cell_sv = field_opt->unescape_into(scratch);
-
       // zero-allocation trim on string_view
       auto const first = cell_sv.find_first_not_of(" \r\n\t");
       if(first == std::string_view::npos) {
@@ -91,6 +111,80 @@ export namespace state::builtins::io {
   }
 
   return RuntimeValue{std::move(df)};
+}
+
+[[nodiscard]] auto write_csv_fn(ArgsMap const& args) -> Expected<RuntimeValue> {
+  auto const input_res = get_req_arg(args, "input");
+  if(!input_res)
+    return std::unexpected(std::move(input_res.error()));
+  auto const file_res = get_req_typed<StringType>(args, "file");
+  if(!file_res)
+    return std::unexpected(std::move(file_res.error()));
+
+  auto const& filepath = **file_res;
+  std::ofstream ofs(filepath, std::ios::out | std::ios::trunc);
+  if(!ofs.is_open()) {
+    return make_error(
+      ErrorCode::IoError, "failed to open file '{}' for writing CSV.", filepath
+    );
+  }
+
+  if(auto const* df_ptr = std::get_if<DataFrameType>(*input_res)) {
+    auto const col_df_res = (*df_ptr)->has_collected()
+                              ? Expected<DataFrameType>{*df_ptr}
+                              : (*df_ptr)->collect();
+    if(!col_df_res)
+      return std::unexpected(std::move(col_df_res.error()));
+    auto const& df = *col_df_res;
+
+    auto const& col_names = df->get_col_names();
+    for(auto c = 0UZ; c < col_names.size(); ++c) {
+      ofs << csv_escape(col_names[c]);
+      if(c + 1UZ < col_names.size())
+        ofs << ',';
+    }
+    ofs << '\n';
+
+    auto const rows = df->get_row_count();
+    for(auto r = 0UZ; r < rows; ++r) {
+      for(auto c = 0UZ; c < col_names.size(); ++c) {
+        auto const& val = df->get_column(col_names[c]).value()[r];
+        if(std::holds_alternative<NaType>(val)) {
+          ofs << "NA";
+        } else {
+          ofs << csv_escape(to_string(val));
+        }
+        if(c + 1UZ < col_names.size())
+          ofs << ',';
+      }
+      ofs << '\n';
+    }
+    return RuntimeValue{true};
+  }
+
+  if(auto const* mat_ptr = std::get_if<MatrixType>(*input_res)) {
+    auto const& mat = **mat_ptr;
+    for(Eigen::Index c = 0; c < mat.cols(); ++c) {
+      ofs << "col_" << c;
+      if(c + 1 < mat.cols())
+        ofs << ',';
+    }
+    ofs << '\n';
+    for(Eigen::Index r = 0; r < mat.rows(); ++r) {
+      for(Eigen::Index c = 0; c < mat.cols(); ++c) {
+        ofs << std::format("{:g}", mat(r, c));
+        if(c + 1 < mat.cols())
+          ofs << ',';
+      }
+      ofs << '\n';
+    }
+    return RuntimeValue{true};
+  }
+
+  return make_error(
+    ErrorCode::InvalidArgumentType,
+    "write_csv 'input' must be a dataframe or matrix."
+  );
 }
 
 } // namespace state::builtins::io

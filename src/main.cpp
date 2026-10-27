@@ -562,5 +562,53 @@ auto main([[maybe_unused]] int argc, [[maybe_unused]] char* argv[]) -> int {
 
     run(inferential_code);
   }
+
+  {
+    std::string_view plotting_example = R"(
+      state TestPlotAndExport(seed_val: numeric) @ dict {
+        set_seed(seed_val);
+
+        let df: dataframe = drop_na(read_csv(file = "synthetic_data.csv"));
+        let tv: array     = get(df, cols = "TV_Budget");
+        let sales: array  = get(df, cols = "Sales");
+
+        # scatter plot with OLS regression (console print + svg generation)
+        plot_scatter(
+          x         = tv,
+          y         = sales,
+          title     = "TV Budget vs Sales",
+          xlabel    = "TV Budget ($) ",
+          ylabel    = "Sales (Units) ",
+          trendline = true,
+          file      = "tv_vs_sales.svg"
+        );
+
+        # normal distribution histogram (n = 200)
+        let samples: array = rnorm(input = 200, mean = 50.0, sd = 12.0);
+        plot_hist(
+          input = samples,
+          bins  = 8.0,
+          title = "Normal Distribution (mu=50, sd=12) ",
+          file  = "norm_hist.svg"
+        );
+
+        plot_box(input = sales, title = "Sales Distribution BoxPlot");
+        plot_bar(
+          categories = array("TV", "Radio", "Newspaper"),
+          values     = array(mean(tv), mean(get(df, cols="Radio_Budget")), mean(get(df, cols="Newspaper_Budget"))),
+          title      = "Average Advertising Spend by Channel"
+        );
+
+        write_csv(input = df, file = "cleaned_output.csv");
+
+        return dict(exported = true);
+      };
+
+      pipeline VisualizationFlow {
+        Out <- 42.0 -> TestPlotAndExport -> Return;
+      };
+    )";
+    run(plotting_example);
+  }
   return 0;
 }

@@ -62,6 +62,7 @@ target_sources(
   src/builtins/io.cppm
   src/builtins/linalg.cppm
   src/builtins/math.cppm
+  src/builtins/plot.cppm
   src/builtins/stats.cppm
   src/builtins/utils.cppm
   src/builtins.cppm

@@ -54,7 +54,10 @@ enum class BuiltinFunctions : std::uint16_t {
   Sort, Unique, ValueCounts, Agg, Join, BindRows, BindCols,
 
   // builtins/io.cppm
-  ReadCsv,
+  ReadCsv, WriteCsv,
+
+  // builtins/plot.cppm
+  PlotHist, PlotScatter, PlotLine, PlotBar, PlotBox,
 };
 
 constexpr auto builtin_func_kws = std::to_array<std::string_view>({
@@ -103,7 +106,10 @@ constexpr auto builtin_func_kws = std::to_array<std::string_view>({
   "sort", "unique", "value_counts", "agg", "join", "bind_rows", "bind_cols",
 
   // builtins/io.cppm
-  "read_csv"
+  "read_csv", "write_csv",
+
+  // builtins/plot.cppm
+  "plot_hist", "plot_scatter", "plot_line", "plot_bar", "plot_box"
 });
 // clang-format on
 

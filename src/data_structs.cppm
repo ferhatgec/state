@@ -187,7 +187,7 @@ class DataFrame {
       new_data->columns[name] = {};
 
     for(auto i = 0UZ; i < data_->row_count; ++i) {
-      auto keep_row = true;
+      bool keep_row{true};
       ArgsMap row_args;
       for(auto const& name : data_->column_names)
         row_args[name] = data_->columns[name][i];

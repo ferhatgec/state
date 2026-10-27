@@ -15,6 +15,7 @@ export import :linalg;
 export import :stats;
 export import :utils;
 export import :io;
+export import :plot;
 
 using namespace state::runtime_value;
 using namespace state::builtins;
@@ -628,6 +629,25 @@ class Registry {
 
     // read_csv(file: string) @ dataframe
     register_fn(builtin_kws(ReadCsv), io::read_csv_fn);
+    // write_csv(input: dataframe|matrix, file: string) @ bool
+    register_fn(builtin_kws(WriteCsv), io::write_csv_fn);
+
+    // plot_hist(input: array, bins: numeric = 10.0, title: string =
+    // "histogram", file: string = "") @ bool
+    register_fn(builtin_kws(PlotHist), plot::plot_hist_fn);
+    // plot_scatter(x: array, y: array, title: string = "Scatter Plot", xlabel:
+    // string = "X", ylabel: string = "Y", trendline: bool = true, file: string
+    // = "") @ bool
+    register_fn(builtin_kws(PlotScatter), plot::plot_scatter_fn);
+    // plot_line(y: array, x: array = na, title: string = "Line Plot", xlabel:
+    // string = "Index", ylabel: string = "Value", file: string = "") @ bool
+    register_fn(builtin_kws(PlotLine), plot::plot_line_fn);
+    // plot_bar(categories: array, values: array, title: string = "Bar Chart",
+    // file: string = "") @ bool
+    register_fn(builtin_kws(PlotBar), plot::plot_bar_fn);
+    // plot_box(input: array, title: string = "Box Plot", file: string = "") @
+    // bool
+    register_fn(builtin_kws(PlotBox), plot::plot_box_fn);
 
     // get(input: array, indices: numeric|array) @ any|array
     // get(input: dict, keys: string|array) @ any|array
