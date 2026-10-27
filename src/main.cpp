@@ -599,6 +599,26 @@ auto main([[maybe_unused]] int argc, [[maybe_unused]] char* argv[]) -> int {
           title      = "Average Advertising Spend by Channel"
         );
 
+        let cor_mat: matrix = cor(input = df, method = "pearson");
+        plot_heatmap(
+          input  = cor_mat,
+          labels = colnames(df),
+          title  = "Correlation Heatmap (Pearson) ",
+          file   = "corr_heatmap.svg"
+        );
+
+        plot_qq(
+          input = samples,
+          title = "Normal Q-Q Plot (n=200) ",
+          file = "qq_plot.svg",
+          color = false
+        );
+
+        let X: matrix   = matrix(select(df, cols = array("TV_Budget", "Radio_Budget")));
+        let Y: matrix   = matrix(select(df, cols = "Sales"));
+        let model: dict = lm(x = X, y = Y, intercept = true);
+        plot_residuals(input = model, title = "OLS Residuals vs Fitted", file = "residuals.svg");
+
         write_csv(input = df, file = "cleaned_output.csv");
 
         return dict(exported = true);

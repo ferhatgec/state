@@ -37,7 +37,7 @@ struct BuiltinFunction : Callable {
   Fn func_impl;
 
   BuiltinFunction(std::string_view n, Fn f) noexcept
-      : func_name{n}, func_impl{f} {}
+      : func_name(n), func_impl{f} {}
 
   [[nodiscard]] auto call(ArgsMap const& args)
     -> Expected<RuntimeValue> override {
@@ -155,196 +155,6 @@ class Registry {
     register_fn(builtin_kws(TGamma), math::tgamma_fn);
     // lgamma(input: numeric|na) @ numeric|na
     register_fn(builtin_kws(LGamma), math::lgamma_fn);
-
-    // dnorm(input: numeric|na, mean: numeric = 0.0, sd: numeric = 1.0) @
-    // numeric|na
-    register_fn(builtin_kws(DNorm), stats::dnorm_fn);
-    // pnorm(input: numeric|na, mean: numeric = 0.0, sd: numeric = 1.0) @
-    // numeric|na
-    register_fn(builtin_kws(PNorm), stats::pnorm_fn);
-    // qnorm(input: numeric|na, mean: numeric = 0.0, sd: numeric = 1.0) @
-    // numeric|na
-    register_fn(builtin_kws(QNorm), stats::qnorm_fn);
-
-    // dt(input: numeric|na, df: numeric) @ numeric|na
-    register_fn(builtin_kws(DT), stats::dt_fn);
-    // pt(input: numeric|na, df: numeric) @ numeric|na
-    register_fn(builtin_kws(PT), stats::pt_fn);
-    // qt(input: numeric|na, df: numeric) @ numeric|na
-    register_fn(builtin_kws(QT), stats::qt_fn);
-
-    // dchisq(input: numeric|na, df: numeric) @ numeric|na
-    register_fn(builtin_kws(DChiSq), stats::dchisq_fn);
-    // pchisq(input: numeric|na, df: numeric) @ numeric|na
-    register_fn(builtin_kws(PChiSq), stats::pchisq_fn);
-    // qchisq(input: numeric|na, df: numeric) @ numeric|na
-    register_fn(builtin_kws(QChiSq), stats::qchisq_fn);
-
-    // df(input: numeric|na, df1: numeric, df2: numeric) @ numeric|na
-    register_fn(builtin_kws(DF), stats::df_fn);
-    // pf(input: numeric|na, df1: numeric, df2: numeric) @ numeric|na
-    register_fn(builtin_kws(PF), stats::pf_fn);
-    // qf(input: numeric|na, df1: numeric, df2: numeric) @ numeric|na
-    register_fn(builtin_kws(QF), stats::qf_fn);
-
-    // dbinom(input: numeric|na, size: numeric, prob: numeric) @ numeric|na
-    register_fn(builtin_kws(DBinom), stats::dbinom_fn);
-    // pbinom(input: numeric|na, size: numeric, prob: numeric) @ numeric|na
-    register_fn(builtin_kws(PBinom), stats::pbinom_fn);
-    // qbinom(input: numeric|na, size: numeric, prob: numeric) @ numeric|na
-    register_fn(builtin_kws(QBinom), stats::qbinom_fn);
-
-    // dpois(input: numeric|na, lambda: numeric) @ numeric|na
-    register_fn(builtin_kws(DPois), stats::dpois_fn);
-    // ppois(input: numeric|na, lambda: numeric) @ numeric|na
-    register_fn(builtin_kws(PPois), stats::ppois_fn);
-    // qpois(input: numeric|na, lambda: numeric) @ numeric|na
-    register_fn(builtin_kws(QPois), stats::qpois_fn);
-
-    // dunif(input: numeric|na, min: numeric = 0.0, max: numeric = 1.0) @
-    // numeric|na
-    register_fn(builtin_kws(DUnif), stats::dunif_fn);
-    // punif(input: numeric|na, min: numeric = 0.0, max: numeric = 1.0) @
-    // numeric|na
-    register_fn(builtin_kws(PUnif), stats::punif_fn);
-    // qunif(input: numeric|na, min: numeric = 0.0, max: numeric = 1.0) @
-    // numeric|na
-    register_fn(builtin_kws(QUnif), stats::qunif_fn);
-
-    // dbeta(input: numeric|na, shape1: numeric, shape2: numeric) @ numeric|na
-    register_fn(builtin_kws(DBeta), stats::dbeta_fn);
-    // pbeta(input: numeric|na, shape1: numeric, shape2: numeric) @ numeric|na
-    register_fn(builtin_kws(PBeta), stats::pbeta_fn);
-    // qbeta(input: numeric|na, shape1: numeric, shape2: numeric) @ numeric|na
-    register_fn(builtin_kws(QBeta), stats::qbeta_fn);
-
-    // dgamma(input: numeric|na, shape: numeric, scale: numeric = 1.0) @
-    // numeric|na
-    register_fn(builtin_kws(DGamma), stats::dgamma_fn);
-    // pgamma(input: numeric|na, shape: numeric, scale: numeric = 1.0) @
-    // numeric|na
-    register_fn(builtin_kws(PGamma), stats::pgamma_fn);
-    // qgamma(input: numeric|na, shape: numeric, scale: numeric = 1.0) @
-    // numeric|na
-    register_fn(builtin_kws(QGamma), stats::qgamma_fn);
-
-    // dexp(input: numeric|na, rate: numeric = 1.0) @ numeric|na
-    register_fn(builtin_kws(DExp), stats::dexp_fn);
-    // pexp(input: numeric|na, rate: numeric = 1.0) @ numeric|na
-    register_fn(builtin_kws(PExp), stats::pexp_fn);
-    // qexp(input: numeric|na, rate: numeric = 1.0) @ numeric|na
-    register_fn(builtin_kws(QExp), stats::qexp_fn);
-
-    // dweibull(input: numeric|na, shape: numeric, scale: numeric = 1.0) @
-    // numeric|na
-    register_fn(builtin_kws(DWeibull), stats::dweibull_fn);
-    // pweibull(input: numeric|na, shape: numeric, scale: numeric = 1.0) @
-    // numeric|na
-    register_fn(builtin_kws(PWeibull), stats::pweibull_fn);
-    // qweibull(input: numeric|na, shape: numeric, scale: numeric = 1.0) @
-    // numeric|na
-    register_fn(builtin_kws(QWeibull), stats::qweibull_fn);
-
-    // dlogis(input: numeric|na, location: numeric = 0.0, scale: numeric = 1.0)
-    // @ numeric|na
-    register_fn(builtin_kws(DLogis), stats::dlogis_fn);
-    // plogis(input: numeric|na, location: numeric = 0.0, scale: numeric = 1.0)
-    // @ numeric|na
-    register_fn(builtin_kws(PLogis), stats::plogis_fn);
-    // qlogis(input: numeric|na, location: numeric = 0.0, scale: numeric = 1.0)
-    // @ numeric|na
-    register_fn(builtin_kws(QLogis), stats::qlogis_fn);
-
-    // dcauchy(input: numeric|na, location: numeric = 0.0, scale: numeric = 1.0)
-    // @ numeric|na
-    register_fn(builtin_kws(DCauchy), stats::dcauchy_fn);
-    // pcauchy(input: numeric|na, location: numeric = 0.0, scale: numeric = 1.0)
-    // @ numeric|na
-    register_fn(builtin_kws(PCauchy), stats::pcauchy_fn);
-    // qcauchy(input: numeric|na, location: numeric = 0.0, scale: numeric = 1.0)
-    // @ numeric|na
-    register_fn(builtin_kws(QCauchy), stats::qcauchy_fn);
-
-    // dlnorm(input: numeric|na, meanlog: numeric = 0.0, sdlog: numeric = 1.0) @
-    // numeric|na
-    register_fn(builtin_kws(DLNorm), stats::dlnorm_fn);
-    // plnorm(input: numeric|na, meanlog: numeric = 0.0, sdlog: numeric = 1.0) @
-    // numeric|na
-    register_fn(builtin_kws(PLNorm), stats::plnorm_fn);
-    // qlnorm(input: numeric|na, meanlog: numeric = 0.0, sdlog: numeric = 1.0) @
-    // numeric|na
-    register_fn(builtin_kws(QLNorm), stats::qlnorm_fn);
-
-    // dlaplace(input: numeric|na, location: numeric = 0.0, scale: numeric
-    // = 1.0) @ numeric|na
-    register_fn(builtin_kws(DLaplace), stats::dlaplace_fn);
-    // plaplace(input: numeric|na, location: numeric = 0.0, scale: numeric
-    // = 1.0) @ numeric|na
-    register_fn(builtin_kws(PLaplace), stats::plaplace_fn);
-    // qlaplace(input: numeric|na, location: numeric = 0.0, scale: numeric
-    // = 1.0) @ numeric|na
-    register_fn(builtin_kws(QLaplace), stats::qlaplace_fn);
-
-    // digamma(input: numeric|na) @ numeric|na
-    register_fn(builtin_kws(DiGamma), stats::digamma_fn);
-    // trigamma(input: numeric|na) @ numeric|na
-    register_fn(builtin_kws(TriGamma), stats::trigamma_fn);
-    // beta_func(a: numeric, b: numeric) @ numeric
-    register_fn(builtin_kws(BetaFunc), stats::beta_func_fn);
-    // zeta(input: numeric|na) @ numeric|na
-    register_fn(builtin_kws(Zeta), stats::zeta_fn);
-
-    // drop_na(input: array|dataframe, inplace: bool = false, how: string =
-    // "any") @ array|dataframe
-    register_fn(builtin_kws(DropNa), stats::drop_na_fn);
-    // mean(input: array, na_rm: bool = false) @ numeric|na
-    register_fn(builtin_kws(Mean), stats::mean_fn);
-    // median(input: array, na_rm: bool = false) @ numeric|na
-    register_fn(builtin_kws(Median), stats::median_fn);
-    // var(input: array, na_rm: bool = false) @ numeric|na
-    register_fn(builtin_kws(Var), stats::var_fn);
-    // sd(input: array, na_rm: bool = false) @ numeric|na
-    register_fn(builtin_kws(Sd), stats::sd_fn);
-    // min(input: array, na_rm: bool = false) @ numeric|na
-    register_fn(builtin_kws(Min), stats::min_fn);
-    // max(input: array, na_rm: bool = false) @ numeric|na
-    register_fn(builtin_kws(Max), stats::max_fn);
-    // sum(input: array, na_rm: bool = false) @ numeric|na
-    register_fn(builtin_kws(Sum), stats::sum_fn);
-    // quantile(input: array, probs: numeric|array = 0.5, na_rm: bool = false)
-    // @ numeric|array|na
-    register_fn(builtin_kws(Quantile), stats::quantile_fn);
-    // iqr(input: array, na_rm: bool = false) @ numeric|na
-    register_fn(builtin_kws(Iqr), stats::iqr_fn);
-    // skewness(input: array, na_rm: bool = false) @ numeric|na
-    register_fn(builtin_kws(Skewness), stats::skewness_fn);
-    // kurtosis(input: array, excess: bool = true, na_rm: bool = false) @
-    // numeric|na
-    register_fn(builtin_kws(Kurtosis), stats::kurtosis_fn);
-    // zscore(input: array, na_rm: bool = false) @ array
-    register_fn(builtin_kws(ZScore), stats::zscore_fn);
-    // cov(input: matrix|dataframe|array, y: array = na) @ numeric|matrix|na
-    register_fn(builtin_kws(Cov), stats::cov_fn);
-    // cor(input: matrix|dataframe|array, y: array = na, method: string =
-    // "pearson") @ numeric|matrix|na
-    register_fn(builtin_kws(Cor), stats::cor_fn);
-    // t_test(input: array, y: array = na, mu: numeric = 0.0, paired: bool =
-    // false, var_equal: bool = false, conf_level: numeric = 0.95) @ dict
-    register_fn(builtin_kws(TTest), stats::t_test_fn);
-    // chisq_test(input: array|matrix, expected: array = na) @ dict
-    register_fn(builtin_kws(ChiSqTest), stats::chisq_test_fn);
-    // anova(input: array, groups: array = na) @ dict
-    register_fn(builtin_kws(Anova), stats::anova_fn);
-    // normality_test(input: array, na_rm: bool = false) @ dict
-    register_fn(builtin_kws(NormalityTest), stats::normality_test_fn);
-    // mse(input: matrix|array, predicted: matrix|array) @ numeric
-    register_fn(builtin_kws(Mse), stats::mse_fn);
-    // rmse(input: matrix|array, predicted: matrix|array) @ numeric
-    register_fn(builtin_kws(Rmse), stats::rmse_fn);
-    // mae(input: matrix|array, predicted: matrix|array) @ numeric
-    register_fn(builtin_kws(Mae), stats::mae_fn);
-    // r2_score(input: matrix|array, predicted: matrix|array) @ numeric
-    register_fn(builtin_kws(R2Score), stats::r2_score_fn);
 
     // dnorm(input: numeric|na, mean: numeric = 0.0, sd: numeric = 1.0) @
     // numeric|na
@@ -532,6 +342,65 @@ class Registry {
     // shuffle: bool = true) @ dict
     register_fn(builtin_kws(TrainTestSplit), stats::train_test_split_fn);
 
+    // drop_na(input: array|dataframe, inplace: bool = false, how: string =
+    // "any") @ array|dataframe
+    register_fn(builtin_kws(DropNa), stats::drop_na_fn);
+    // mean(input: array, na_rm: bool = false) @ numeric|na
+    register_fn(builtin_kws(Mean), stats::mean_fn);
+    // median(input: array, na_rm: bool = false) @ numeric|na
+    register_fn(builtin_kws(Median), stats::median_fn);
+    // var(input: array, na_rm: bool = false) @ numeric|na
+    register_fn(builtin_kws(Var), stats::var_fn);
+    // sd(input: array, na_rm: bool = false) @ numeric|na
+    register_fn(builtin_kws(Sd), stats::sd_fn);
+    // min(input: array, na_rm: bool = false) @ numeric|na
+    register_fn(builtin_kws(Min), stats::min_fn);
+    // max(input: array, na_rm: bool = false) @ numeric|na
+    register_fn(builtin_kws(Max), stats::max_fn);
+    // sum(input: array, na_rm: bool = false) @ numeric|na
+    register_fn(builtin_kws(Sum), stats::sum_fn);
+    // quantile(input: array, probs: numeric|array = 0.5, na_rm: bool = false)
+    // @ numeric|array|na
+    register_fn(builtin_kws(Quantile), stats::quantile_fn);
+    // iqr(input: array, na_rm: bool = false) @ numeric|na
+    register_fn(builtin_kws(Iqr), stats::iqr_fn);
+    // skewness(input: array, na_rm: bool = false) @ numeric|na
+    register_fn(builtin_kws(Skewness), stats::skewness_fn);
+    // kurtosis(input: array, excess: bool = true, na_rm: bool = false) @
+    // numeric|na
+    register_fn(builtin_kws(Kurtosis), stats::kurtosis_fn);
+    // zscore(input: array, na_rm: bool = false) @ array
+    register_fn(builtin_kws(ZScore), stats::zscore_fn);
+    // cov(input: matrix|dataframe|array, y: array = na) @ numeric|matrix|na
+    register_fn(builtin_kws(Cov), stats::cov_fn);
+    // cor(input: matrix|dataframe|array, y: array = na, method: string =
+    // "pearson") @ numeric|matrix|na
+    register_fn(builtin_kws(Cor), stats::cor_fn);
+    // t_test(input: array, y: array = na, mu: numeric = 0.0, paired: bool =
+    // false, var_equal: bool = false, conf_level: numeric = 0.95) @ dict
+    register_fn(builtin_kws(TTest), stats::t_test_fn);
+    // chisq_test(input: array|matrix, expected: array = na) @ dict
+    register_fn(builtin_kws(ChiSqTest), stats::chisq_test_fn);
+    // anova(input: array, groups: array = na) @ dict
+    register_fn(builtin_kws(Anova), stats::anova_fn);
+    // normality_test(input: array, na_rm: bool = false) @ dict
+    register_fn(builtin_kws(NormalityTest), stats::normality_test_fn);
+    // mse(input: matrix|array, predicted: matrix|array) @ numeric
+    register_fn(builtin_kws(Mse), stats::mse_fn);
+    // rmse(input: matrix|array, predicted: matrix|array) @ numeric
+    register_fn(builtin_kws(Rmse), stats::rmse_fn);
+    // mae(input: matrix|array, predicted: matrix|array) @ numeric
+    register_fn(builtin_kws(Mae), stats::mae_fn);
+    // r2_score(input: matrix|array, predicted: matrix|array) @ numeric
+    register_fn(builtin_kws(R2Score), stats::r2_score_fn);
+    // TODO:
+    // accuracy(input: matrix|array, predicted: matrix|array) @ numeric
+    // register_fn(builtin_kws(Accuracy), stats::accuracy_fn);
+    // confusion_matrix(input: matrix|array, predicted: matrix|array) @ dict
+    // register_fn(builtin_kws(ConfusionMatrix), stats::confusion_matrix_fn);
+    // f1_score(input: matrix|array, predicted: matrix|array) @ numeric
+    // register_fn(builtin_kws(F1Score), stats::f1_score_fn);
+
     // matrix(input: array|dataframe) @ matrix
     // matrix(rows: numeric, cols: numeric, value: numeric = 0.0) @ matrix
     // matrix(input: array, rows: numeric, cols: numeric) @ matrix
@@ -552,20 +421,43 @@ class Registry {
     register_fn(builtin_kws(Svd), linalg::svd_fn);
     // lm(x: matrix, y: matrix, intercept: bool = true) @ dict
     register_fn(builtin_kws(Lm), linalg::lm_fn);
-    // predict(input: dict, x: matrix) @ matrix
+    // predict(input: dict, x: matrix, type: string = "response", threshold:
+    // numeric = 0.5) @ matrix
     register_fn(builtin_kws(Predict), linalg::predict_fn);
     // nrow(input: matrix|dataframe) @ numeric
     register_fn(builtin_kws(NRow), linalg::nrow_fn);
     // ncol(input: matrix|dataframe) @ numeric
     register_fn(builtin_kws(NCol), linalg::ncol_fn);
-
-    // nrow(input: matrix) @ numeric
-    register_fn(builtin_kws(NRow), linalg::nrow_fn);
-    // ncol(input: matrix) @ numeric
-    register_fn(builtin_kws(NCol), linalg::ncol_fn);
     // submatrix(input: matrix, r: numeric, c: numeric, rows: numeric, cols:
     // numeric) @ matrix
     register_fn(builtin_kws(Submatrix), linalg::mat_sub_fn);
+
+    // TODO:
+    // standardize(input: matrix|array) @ matrix|array
+    // register_fn(builtin_kws(Standardize), linalg::standardize_fn);
+    // normalize(input: matrix|array, min: numeric = 0.0, max: numeric = 1.0) @
+    // matrix|array
+    // register_fn(builtin_kws(Normalize), linalg::normalize_fn);
+    // poly_features(input: matrix|array, degree: numeric = 2.0) @ matrix
+    // register_fn(builtin_kws(PolyFeatures), linalg::poly_features_fn);
+    // ridge(x: matrix, y: matrix, alpha: numeric = 1.0, intercept: bool = true)
+    // @ dict
+    // register_fn(builtin_kws(Ridge), linalg::ridge_fn);
+    // lasso(x: matrix, y: matrix, alpha: numeric = 0.1, max_iter: numeric =
+    // 1000.0, tol: numeric = 1e-6, intercept: bool = true) @ dict
+    // register_fn(builtin_kws(Lasso), linalg::lasso_fn);
+    // glm_logistic(x: matrix, y: matrix, max_iter: numeric = 100.0, tol:
+    // numeric = 1e-6, intercept: bool = true) @ dict
+    // register_fn(builtin_kws(GlmLogistic), linalg::glm_logistic_fn);
+    // pca(input: matrix, n_components: numeric = 2.0, scale: bool = true) @
+    // dict
+    // register_fn(builtin_kws(Pca), linalg::pca_fn);
+    // kmeans(input: matrix, k: numeric = 2.0, max_iter: numeric = 100.0, tol:
+    // numeric = 1e-4) @ dict
+    // register_fn(builtin_kws(KMeans), linalg::kmeans_fn);
+    // knn(x_train: matrix, y_train: matrix|array, x_test: matrix, k: numeric =
+    // 3.0, task: string = "classification") @ array
+    // register_fn(builtin_kws(Knn), linalg::knn_fn);
 
     // copy(input: any) @ any
     register_fn(builtin_kws(Copy), utils::copy_fn);
@@ -632,22 +524,35 @@ class Registry {
     // write_csv(input: dataframe|matrix, file: string) @ bool
     register_fn(builtin_kws(WriteCsv), io::write_csv_fn);
 
-    // plot_hist(input: array, bins: numeric = 10.0, title: string =
-    // "histogram", file: string = "") @ bool
-    register_fn(builtin_kws(PlotHist), plot::plot_hist_fn);
-    // plot_scatter(x: array, y: array, title: string = "Scatter Plot", xlabel:
-    // string = "X", ylabel: string = "Y", trendline: bool = true, file: string
-    // = "") @ bool
-    register_fn(builtin_kws(PlotScatter), plot::plot_scatter_fn);
-    // plot_line(y: array, x: array = na, title: string = "Line Plot", xlabel:
-    // string = "Index", ylabel: string = "Value", file: string = "") @ bool
-    register_fn(builtin_kws(PlotLine), plot::plot_line_fn);
-    // plot_bar(categories: array, values: array, title: string = "Bar Chart",
-    // file: string = "") @ bool
-    register_fn(builtin_kws(PlotBar), plot::plot_bar_fn);
-    // plot_box(input: array, title: string = "Box Plot", file: string = "") @
+    // plot_hist(input: array|matrix, bins: numeric = 10.0, title: string =
+    // "Histogram", file: string = "", show: bool = true, color: bool = true) @
     // bool
+    register_fn(builtin_kws(PlotHist), plot::plot_hist_fn);
+    // plot_scatter(x: array|matrix, y: array|matrix, group: array|matrix = na,
+    // title: string = "Scatter Plot", xlabel: string = "X", ylabel: string =
+    // "Y", trendline: bool = true, file: string = "", show: bool = true, color:
+    // bool = true) @ bool
+    register_fn(builtin_kws(PlotScatter), plot::plot_scatter_fn);
+    // plot_line(y: array|matrix, x: array|matrix = na, y2: array|matrix = na,
+    // title: string = "Line Plot", xlabel: string = "Index", ylabel: string =
+    // "Value", file: string = "", show: bool = true, color: bool = true) @ bool
+    register_fn(builtin_kws(PlotLine), plot::plot_line_fn);
+    // plot_bar(categories: array, values: array|matrix, title: string = "Bar
+    // Chart", file: string = "", show: bool = true, color: bool = true) @ bool
+    register_fn(builtin_kws(PlotBar), plot::plot_bar_fn);
+    // plot_box(input: array|matrix, title: string = "Box Plot", file: string =
+    // "", show: bool = true, color: bool = true) @ bool
     register_fn(builtin_kws(PlotBox), plot::plot_box_fn);
+    // plot_heatmap(input: matrix|dataframe, labels: array = na, title: string =
+    // "Heatmap", file: string = "", show: bool = true, color: bool = true) @
+    // bool
+    register_fn(builtin_kws(PlotHeatmap), plot::plot_heatmap_fn);
+    // plot_qq(input: array|matrix, title: string = "Normal Q-Q Plot", file:
+    // string = "", show: bool = true, color: bool = true) @ bool
+    register_fn(builtin_kws(PlotQQ), plot::plot_qq_fn);
+    // plot_residuals(input: dict, title: string = "Residuals vs Fitted", file:
+    // string = "", show: bool = true, color: bool = true) @ bool
+    register_fn(builtin_kws(PlotResiduals), plot::plot_residuals_fn);
 
     // get(input: array, indices: numeric|array) @ any|array
     // get(input: dict, keys: string|array) @ any|array
@@ -692,7 +597,7 @@ class Registry {
         auto const& val = input_it->second;
 
         auto unescape = [](std::string_view s) {
-          std::string res;
+          std::string res{};
           res.reserve(s.length());
           for(auto i = 0UZ; i < s.length(); ++i) {
             if(s[i] == '\\' && i + 1 < s.length()) {
@@ -724,9 +629,7 @@ class Registry {
             auto const fmt_str = unescape(*str_val);
             auto const& vec = (*formats_arr)->get_vec();
 
-            // formatted print, now uses pre-reserving output string estimate
-            // to reduce overhead of runtime allocations.
-            std::string result;
+            std::string result{};
             result.reserve(fmt_str.length() + (vec.size() * 10));
             auto out = std::back_inserter(result);
 

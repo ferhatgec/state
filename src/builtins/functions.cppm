@@ -58,6 +58,7 @@ enum class BuiltinFunctions : std::uint16_t {
 
   // builtins/plot.cppm
   PlotHist, PlotScatter, PlotLine, PlotBar, PlotBox,
+  PlotHeatmap, PlotQQ, PlotResiduals,
 };
 
 constexpr auto builtin_func_kws = std::to_array<std::string_view>({
@@ -109,7 +110,8 @@ constexpr auto builtin_func_kws = std::to_array<std::string_view>({
   "read_csv", "write_csv",
 
   // builtins/plot.cppm
-  "plot_hist", "plot_scatter", "plot_line", "plot_bar", "plot_box"
+  "plot_hist", "plot_scatter", "plot_line", "plot_bar", "plot_box",
+  "plot_heatmap", "plot_qq", "plot_residuals"
 });
 // clang-format on
 
