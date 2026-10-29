@@ -479,12 +479,12 @@ auto main([[maybe_unused]] int argc, [[maybe_unused]] char* argv[]) -> int {
 
       let X_train: matrix = matrix(select(input = train_df, cols = array("TV_Budget", "Radio_Budget")));
       let Y_train: matrix = matrix(select(input = train_df, cols = "Sales"));
-      let model: dict     = lm(x = X_train, y = Y_train, intercept = true);
+      let model           =  lm(x = X_train, y = Y_train, intercept = true);
 
       print("Train R^2          : %", formats=array(get(input = model, keys = "r_squared")));
 
 
-      let LnMinusOne: any = ln(-1.0);
+      let LnMinusOne = ln(-1.0);
       print("LnMinusOne: %\n is_na(LnMinusOne): %", formats=array(LnMinusOne, is_na(LnMinusOne)));
       return model;
     };

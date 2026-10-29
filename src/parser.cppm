@@ -310,10 +310,13 @@ class Parser {
     auto const name_tok = current_;
     std::string_view name = current_.spelling;
     consume(TokenType::Identifier, "expected variable name.");
-    // TODO: let x = y; should be as let x: any = y;
-    consume(TokenType::Colon, "expected ':' for type definition.");
 
-    MaskType const type_mask = parse_type_expression();
+    MaskType type_mask{std::to_underlying(TypeFlag::Any)};
+    if(current_.type == TokenType::Colon) {
+      advance(); // consume ':'
+      type_mask = parse_type_expression();
+    }
+
     // no uninitialized variables supported.
     consume(TokenType::OpAssign, "expected '=' after type.");
 
