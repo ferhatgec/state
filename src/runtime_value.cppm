@@ -221,7 +221,8 @@ class RuntimeError {
 
     if(
       !origin_override.empty() &&
-      (payload_->origin == "runtime" || payload_->origin == "operator()" ||
+      (payload_->origin == "runtime" || payload_->origin == "RuntimeError" ||
+       payload_->origin == "check_type" || payload_->origin == "operator()" ||
        payload_->origin == "evaluate_impl" ||
        payload_->origin == "get_req_arg" ||
        payload_->origin == "get_req_typed" ||
