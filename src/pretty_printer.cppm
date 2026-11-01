@@ -178,7 +178,17 @@ class PrettyPrinter {
   }
 
   auto operator()(std::unique_ptr<LambdaExpr> const& expr) -> void {
-    (*this)(*expr);
+    print_indent();
+    std::print(stream_.get(), "Params: ");
+    for(auto const& p : expr->params) {
+      std::print(stream_.get(), "{}({:016b}", p.name, p.type_mask);
+      if(p.has_default()) {
+        std::print(stream_.get(), " = ");
+        print_expr(p.default_value);
+      }
+      std::print(stream_.get(), ") ");
+    }
+    std::println(stream_.get(), "");
   }
 
   auto operator()(LambdaExpr const& expr) -> void {

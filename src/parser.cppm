@@ -78,6 +78,13 @@ using Stmt = std::variant<LetStmt, ReturnStmt, ExprStmt>;
 struct Param {
   std::string_view name;
   MaskType type_mask{};
+  Expr default_value{};
+  std::uint32_t line{};
+  std::uint32_t column{};
+
+  [[nodiscard]] constexpr auto has_default() const noexcept -> bool {
+    return !std::holds_alternative<std::monostate>(default_value);
+  }
 };
 
 struct LambdaExpr {
@@ -568,12 +575,27 @@ class Parser {
       current_.type != TokenType::RParen &&
       current_.type != TokenType::EndOfFile
     ) {
+      auto const param_tok = current_;
       std::string_view param_name = current_.spelling;
       consume(TokenType::Identifier, "expected parameter name.");
       consume(TokenType::Colon, "expected ':' after parameter name.");
 
       MaskType param_type = parse_type_expression();
-      lambda.params.emplace_back(param_name, param_type);
+      Expr default_val{};
+      if(current_.type == TokenType::OpAssign) {
+        advance(); // consume '='
+        default_val = parse_expression();
+      }
+
+      lambda.params.push_back(
+        Param{
+          .name = param_name,
+          .type_mask = param_type,
+          .default_value = std::move(default_val),
+          .line = param_tok.line,
+          .column = param_tok.column,
+        }
+      );
 
       if(current_.type == TokenType::Comma)
         advance();

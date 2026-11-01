@@ -108,12 +108,11 @@ class Unparser {
 
   auto generate_lambda_signature_and_body(LambdaExpr const& lambda) -> void {
     for(auto i = 0UZ; i < lambda.params.size(); i++) {
-      write(
-        "{}: {}",
-        lambda.params[i].name,
-        mask_to_string(lambda.params[i].type_mask)
-      );
-
+      auto const& param = lambda.params[i];
+      write("{}: {}", param.name, mask_to_string(param.type_mask));
+      if(param.has_default()) {
+        write(" = {}", generate_expr(param.default_value));
+      }
       if(i < lambda.params.size() - 1)
         write(", ");
     }
@@ -228,12 +227,11 @@ class Unparser {
     -> std::string {
     std::string res = "func(";
     for(auto i = 0UZ; i < expr->params.size(); ++i) {
-      write_to(
-        res,
-        "{}: {}",
-        expr->params[i].name,
-        mask_to_string(expr->params[i].type_mask)
-      );
+      auto const& param = expr->params[i];
+      write_to(res, "{}: {}", param.name, mask_to_string(param.type_mask));
+      if(param.has_default()) {
+        write_to(res, " = {}", generate_expr(param.default_value));
+      }
       if(i < expr->params.size() - 1)
         write_to(res, ", ");
     }

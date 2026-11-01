@@ -630,5 +630,53 @@ auto main([[maybe_unused]] int argc, [[maybe_unused]] char* argv[]) -> int {
     )";
     run(plotting_example);
   }
+  {
+    std::string_view default_params = R"(
+      # you can give default values to params any order!
+      func ScaleAndShift(
+        input: numeric = 10.0,
+        scale: numeric,
+        offset: numeric = 5.0
+      ) @ numeric {
+        return (input * scale) + offset;
+      };
+
+      func AreaOfACircle(
+        pi: numeric = 3.1415926535,
+        radius: numeric = 2
+      ) @ numeric|na {
+        # TODO: maybe let if_else automatically generates lambda funcs.
+        return if_else(
+          condition = radius >= 0,
+          true_fn = func() @ numeric { return pi * radius ** 2; },
+          false_fn = func() @ na { return na(); }
+        );
+      };
+
+      state RunTest(start: bool) @ numeric {
+        # input = 2.0, scale = 3.0, offset = 5.0
+        let a: numeric = ScaleAndShift(2.0, scale = 3.0); # (2 * 3) + 5 = 11
+
+        # input = 10.0, scale = 4.0, offset = 4.0
+        let b: numeric = ScaleAndShift(scale = 4.0);      # (10 * 4) + 5 = 45
+        print("a: % b: % a+b %", formats=array(a, b, a + b));
+
+        let area_circle = AreaOfACircle();
+        let area_circle4 = AreaOfACircle(radius = 4);
+        let area_circleNA = AreaOfACircle(radius = -5);
+        print(
+          "area_circle: % area_circle4: % area_circleNA: %",
+          formats=array(area_circle, area_circle4, is_na(area_circleNA))
+        );
+
+        return a + b;
+      };
+
+      pipeline DefaultParams {
+        Out <- true -> RunTest -> Return;
+      };
+    )";
+    run(default_params);
+  }
   return 0;
 }
