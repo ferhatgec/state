@@ -20,7 +20,11 @@ enum class TypeFlag : MaskType {
   Na = 1U << 6U,
   Func = 1U << 7U,
   Matrix = 1U << 8U,
-  Any = 0xFFFF,
+  Any = static_cast<MaskType>(Numeric) | static_cast<MaskType>(String) |
+    static_cast<MaskType>(Bool) | static_cast<MaskType>(Dataframe) |
+    static_cast<MaskType>(Dict) | static_cast<MaskType>(Array) |
+    static_cast<MaskType>(Na) | static_cast<MaskType>(Func) |
+    static_cast<MaskType>(Matrix),
 };
 
 struct TypeMapping {
@@ -61,6 +65,7 @@ constexpr auto TYPE_NAMES = std::to_array<TypeMapping>(
 }
 
 [[nodiscard]] auto mask_to_string(MaskType mask) -> std::string {
+  mask &= std::to_underlying(TypeFlag::Any);
   if(mask == std::to_underlying(TypeFlag::Any))
     return "any";
   if(mask == std::to_underlying(TypeFlag::Na))
@@ -78,5 +83,15 @@ constexpr auto TYPE_NAMES = std::to_array<TypeMapping>(
     }
   }
   return result.empty() ? "unknown_type" : result;
+}
+
+[[nodiscard]] constexpr auto operator|(TypeFlag lhs, TypeFlag rhs) noexcept
+  -> MaskType {
+  return std::to_underlying(lhs) | std::to_underlying(rhs);
+}
+
+[[nodiscard]] constexpr auto operator|(MaskType lhs, TypeFlag rhs) noexcept
+  -> MaskType {
+  return lhs | std::to_underlying(rhs);
 }
 } // namespace state

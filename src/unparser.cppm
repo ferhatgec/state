@@ -135,7 +135,9 @@ class Unparser {
 
     for(auto const& trans : decl.transitions) {
       print_indent(output_);
-      write("{} <- ", trans.target_var);
+      if(!trans.target_var.empty()) {
+        write("{} <- ", trans.target_var);
+      }
 
       for(auto i = 0UZ; i < trans.initial_args.size(); ++i) {
         output_.append(generate_expr(trans.initial_args[i]));
@@ -155,13 +157,19 @@ class Unparser {
   }
 
   auto operator()(std::string& target_out, LetStmt const& stmt) -> void {
-    write_to(
-      target_out,
-      "let {}: {} = {};\n",
-      stmt.name,
-      mask_to_string(stmt.type_mask),
-      generate_expr(stmt.value)
-    );
+    if(stmt.has_explicit_type) {
+      write_to(
+        target_out,
+        "let {}: {} = {};\n",
+        stmt.name,
+        mask_to_string(stmt.type_mask),
+        generate_expr(stmt.value)
+      );
+    } else {
+      write_to(
+        target_out, "let {} = {};\n", stmt.name, generate_expr(stmt.value)
+      );
+    }
   }
 
   auto operator()(std::string& target_out, ReturnStmt const& stmt) -> void {

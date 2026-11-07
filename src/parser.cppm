@@ -99,6 +99,7 @@ struct LetStmt {
   Expr value;
   std::uint32_t line{};
   std::uint32_t column{};
+  bool has_explicit_type{false};
 };
 
 struct ReturnStmt {
@@ -115,6 +116,8 @@ struct ExprStmt {
 struct FuncDecl {
   std::string_view name;
   LambdaExpr lambda{};
+  std::uint32_t line{};
+  std::uint32_t column{};
 };
 
 // a state acts identically to a pure func in AST
@@ -124,6 +127,8 @@ struct FuncDecl {
 struct StateDecl {
   std::string_view name;
   LambdaExpr lambda{};
+  std::uint32_t line{};
+  std::uint32_t column{};
 };
 
 struct PipelineTransition {
@@ -136,6 +141,8 @@ struct PipelineTransition {
 struct PipelineDecl {
   std::string_view name;
   std::vector<PipelineTransition> transitions;
+  std::uint32_t line{};
+  std::uint32_t column{};
 };
 
 using Decl = std::variant<FuncDecl, StateDecl, PipelineDecl>;
@@ -187,11 +194,16 @@ class Parser {
     advance(); // consume 'func'
 
     while(true) {
+      auto const name_tok = current_;
       std::string_view name = current_.spelling;
       consume(TokenType::Identifier, "expected function name.");
 
       declarations.emplace_back(
-        std::in_place_type<FuncDecl>, name, parse_lambda_signature_and_body()
+        std::in_place_type<FuncDecl>,
+        name,
+        parse_lambda_signature_and_body(),
+        name_tok.line,
+        name_tok.column
       );
       // statE allows defining multiple functions using single 'func'.
       // e.g.
@@ -210,11 +222,16 @@ class Parser {
     advance(); // consume 'state'
 
     while(true) {
+      auto const name_tok = current_;
       std::string_view name = current_.spelling;
       consume(TokenType::Identifier, "expected state name.");
 
       declarations.emplace_back(
-        std::in_place_type<StateDecl>, name, parse_lambda_signature_and_body()
+        std::in_place_type<StateDecl>,
+        name,
+        parse_lambda_signature_and_body(),
+        name_tok.line,
+        name_tok.column
       );
 
       if(current_.type == TokenType::Comma) {
@@ -229,6 +246,7 @@ class Parser {
  private:
   [[nodiscard]] auto parse_pipeline_decl() -> Decl {
     advance(); // consume 'pipeline'
+    auto const name_tok = current_;
     std::string_view name = current_.spelling;
     consume(TokenType::Identifier, "expected pipeline name.");
     consume(TokenType::LBrace, "expected '{' before pipeline body.");
@@ -297,7 +315,12 @@ class Parser {
     if(current_.type == TokenType::Semicolon)
       advance();
 
-    return PipelineDecl{.name = name, .transitions = std::move(transitions)};
+    return PipelineDecl{
+      .name = name,
+      .transitions = std::move(transitions),
+      .line = name_tok.line,
+      .column = name_tok.column,
+    };
   }
 
   [[nodiscard]] auto parse_statement() -> std::unique_ptr<Stmt> {
@@ -319,9 +342,11 @@ class Parser {
     consume(TokenType::Identifier, "expected variable name.");
 
     MaskType type_mask{std::to_underlying(TypeFlag::Any)};
+    bool has_explicit_type{false};
     if(current_.type == TokenType::Colon) {
       advance(); // consume ':'
       type_mask = parse_type_expression();
+      has_explicit_type = true;
     }
 
     // no uninitialized variables supported.
@@ -335,6 +360,7 @@ class Parser {
       .value = std::move(value),
       .line = name_tok.line,
       .column = name_tok.column,
+      .has_explicit_type = has_explicit_type,
     };
   }
 
@@ -410,7 +436,9 @@ class Parser {
       if(op.type == TokenType::OpUnion || op.type == TokenType::OpPlus) {
         left_mask |= right_mask; // add allowed types
       } else if(op.type == TokenType::OpMinus) {
-        left_mask &= ~right_mask; // remove unallowed types
+        left_mask &=
+          static_cast<MaskType>(~right_mask) &
+          std::to_underlying(TypeFlag::Any); // remove unallowed types
       }
     }
     return left_mask;
@@ -500,7 +528,9 @@ class Parser {
   }
 
   [[nodiscard]] auto parse_infix(Token const& op, Expr left) -> Expr {
-    auto right = parse_expression(get_precedence(op.type));
+    int const prec = get_precedence(op.type);
+    auto right =
+      parse_expression(op.type == TokenType::OpPower ? prec - 1 : prec);
     return std::make_unique<BinaryExpr>(BinaryExpr{
       .op = op,
       .left = std::move(left),

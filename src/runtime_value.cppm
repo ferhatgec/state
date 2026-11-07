@@ -4,6 +4,7 @@
 //
 export module state:runtime_value;
 import :types;
+import type_flag;
 
 import std;
 
@@ -77,6 +78,10 @@ enum class ErrorCode : std::uint16_t {
   UnsupportedOperator,
   InvalidStateCall,
   IoError,
+  DuplicateDeclaration,
+  MissingPipeline,
+  UnknownArgument,
+  DuplicateArgument,
 };
 
 [[nodiscard]] constexpr auto error_code_name(ErrorCode code) noexcept
@@ -111,8 +116,16 @@ enum class ErrorCode : std::uint16_t {
       return "InvalidStateCall";
     case IoError:
       return "IoError";
+    case DuplicateDeclaration:
+      return "DuplicateDeclaration";
+    case MissingPipeline:
+      return "MissingPipeline";
+    case UnknownArgument:
+      return "UnknownArgument";
+    case DuplicateArgument:
+      return "DuplicateArgument";
   }
-  return "RuntimeError";
+  return "Error";
 }
 
 // strips ugly MSVC/GCC/Clang template signatures from
@@ -143,6 +156,23 @@ enum class ErrorCode : std::uint16_t {
     raw = raw.substr(0UZ, paren_pos);
   }
 
+  // strip template argument list '<...>' if present at the end of function name
+  if(!raw.empty() && raw.back() == '>') {
+    int angle_depth = 0;
+    for(auto i = raw.size(); i > 0UZ; --i) {
+      char const c = raw[i - 1UZ];
+      if(c == '>') {
+        ++angle_depth;
+      } else if(c == '<') {
+        --angle_depth;
+        if(angle_depth == 0) {
+          raw = raw.substr(0UZ, i - 1UZ);
+          break;
+        }
+      }
+    }
+  }
+
   // strip module attachment like "[state]" if present
   if(auto const mod_pos = raw.rfind('['); mod_pos != std::string_view::npos) {
     raw = raw.substr(0UZ, mod_pos);
@@ -171,7 +201,7 @@ enum class ErrorCode : std::uint16_t {
 
 // uses a pointer so it will stay at a constant size (8 bytes) even with rich
 // diagnostics
-class RuntimeError {
+class Error {
   struct Payload {
     ErrorCode code{};
     std::string origin;
@@ -183,7 +213,7 @@ class RuntimeError {
   std::unique_ptr<Payload> payload_;
 
  public:
-  RuntimeError(ErrorCode code, std::source_location loc, std::string message)
+  Error(ErrorCode code, std::source_location loc, std::string message)
       : payload_{std::make_unique<Payload>(
           code,
           std::string{clean_cpp_func_name(loc.function_name())},
@@ -193,11 +223,25 @@ class RuntimeError {
           std::string{}
         )} {}
 
-  RuntimeError(RuntimeError const& other)
+  Error(
+    ErrorCode code,
+    std::uint32_t line,
+    std::uint32_t column,
+    std::string_view origin,
+    std::string_view full_source,
+    std::string message
+  )
+      : payload_{std::make_unique<Payload>(
+          code, std::string{origin}, std::move(message), 0U, 0U, std::string{}
+        )} {
+    attach_location(line, column, origin, full_source);
+  }
+
+  Error(Error const& other)
       : payload_{other.payload_ ? std::make_unique<Payload>(*other.payload_)
                                 : nullptr} {}
 
-  auto operator=(RuntimeError const& other) -> RuntimeError& {
+  auto operator=(Error const& other) -> Error& {
     if(this != &other) {
       payload_ =
         other.payload_ ? std::make_unique<Payload>(*other.payload_) : nullptr;
@@ -205,9 +249,9 @@ class RuntimeError {
     return *this;
   }
 
-  RuntimeError(RuntimeError&&) noexcept = default;
-  auto operator=(RuntimeError&&) noexcept -> RuntimeError& = default;
-  ~RuntimeError() = default;
+  Error(Error&&) noexcept = default;
+  auto operator=(Error&&) noexcept -> Error& = default;
+  ~Error() = default;
 
   // attaches user's statE script line, column, and source line snippet
   auto attach_location(
@@ -219,21 +263,12 @@ class RuntimeError {
     if(!payload_)
       return;
 
-    if(
-      !origin_override.empty() &&
-      (payload_->origin == "runtime" || payload_->origin == "RuntimeError" ||
-       payload_->origin == "check_type" || payload_->origin == "operator()" ||
-       payload_->origin == "evaluate_impl" ||
-       payload_->origin == "get_req_arg" ||
-       payload_->origin == "get_req_typed" ||
-       payload_->origin == "get_opt_typed")
-    ) {
-      payload_->origin = std::string{origin_override};
-    }
-
     if(payload_->line == 0U && line > 0U) {
       payload_->line = line;
       payload_->column = column;
+      if(!origin_override.empty()) {
+        payload_->origin = std::string{origin_override};
+      }
 
       if(!full_source.empty()) {
         std::uint32_t cur_line = 1U;
@@ -333,8 +368,11 @@ class RuntimeError {
   }
 };
 
+using RuntimeError = Error;
+using SemanticError = Error;
+
 template <typename T>
-using Expected = std::expected<T, RuntimeError>;
+using Expected = std::expected<T, Error>;
 
 // captures std::source_location automatically
 // at the call site without writing src()
@@ -356,9 +394,9 @@ template <typename... Args>
   ErrorCode code,
   FormatWithLoc<std::type_identity_t<Args>...> fmt_loc,
   Args&&... fmt_args
-) -> std::unexpected<RuntimeError> {
+) -> std::unexpected<Error> {
   return std::unexpected(
-    RuntimeError{
+    Error{
       code,
       fmt_loc.loc,
       std::format(fmt_loc.fmt, std::forward<Args>(fmt_args)...),
@@ -373,9 +411,9 @@ template <typename... Args>
   ErrorCode code,
   std::format_string<Args...> fmt_str,
   Args&&... fmt_args
-) -> std::unexpected<RuntimeError> {
+) -> std::unexpected<Error> {
   return std::unexpected(
-    RuntimeError{
+    Error{
       code,
       loc,
       std::format(fmt_str, std::forward<Args>(fmt_args)...),
@@ -395,6 +433,9 @@ struct Callable {
   [[nodiscard]] virtual auto call(ArgsMap const& args)
     -> Expected<RuntimeValue> = 0;
   [[nodiscard]] virtual auto name() const -> std::string_view = 0;
+  [[nodiscard]] virtual auto return_type_mask() const noexcept -> MaskType {
+    return std::to_underlying(TypeFlag::Any);
+  }
 };
 
 // safe alternative to ArgsMap::at()
@@ -459,10 +500,10 @@ template <typename T>
 } // namespace state::runtime_value
 
 template <>
-struct std::formatter<state::runtime_value::RuntimeError>
+struct std::formatter<state::runtime_value::Error>
     : std::formatter<std::string> {
   auto format(
-    state::runtime_value::RuntimeError const& err, std::format_context& ctx
+    state::runtime_value::Error const& err, std::format_context& ctx
   ) const {
     return std::formatter<std::string>::format(err.format(), ctx);
   }

@@ -27,9 +27,9 @@ auto run(std::string_view code) -> void {
   validator::SemanticValidator sem_val{};
   auto const ast = parser.parse_program();
 
-  if(auto val_res = sem_val.validate(ast); !val_res) {
+  if(auto val_res = sem_val.validate(ast, code); !val_res) {
     for(auto const& err : val_res.error()) {
-      std::println("statE semantic error: {}", err.message);
+      std::println("{}", err);
     }
     return;
   }
@@ -135,9 +135,12 @@ auto main([[maybe_unused]] int argc, [[maybe_unused]] char* argv[]) -> int {
     tokenizer::Tokenizer sem_val_tokenizer(sem_val_test_code);
     parser::Parser sem_val_parser(sem_val_tokenizer);
     auto const sem_val_decl_vec = sem_val_parser.parse_program();
-    if(auto val_res = sem_val.validate(sem_val_decl_vec); !val_res) {
+    if(
+      auto val_res = sem_val.validate(sem_val_decl_vec, sem_val_test_code);
+      !val_res
+    ) {
       for(auto const& err : val_res.error()) {
-        std::println("statE semantic error: {}", err.message);
+        std::println("{}", err);
       }
     }
     pretty_printer::PrettyPrinter pretty_printer{};
@@ -677,6 +680,36 @@ auto main([[maybe_unused]] int argc, [[maybe_unused]] char* argv[]) -> int {
       };
     )";
     run(default_params);
+  }
+
+  {
+    std::string_view fibonacci_test = R"(
+      func Fibonacci(n: numeric) @ numeric {
+        return if_else(
+          condition = n == 0 or n == 1,
+          true_fn = func() @ numeric { return 1; },
+          false_fn = func() @ numeric { return Fibonacci(n - 1) + Fibonacci(n - 2); }
+        );
+      };
+
+      state Test(n: numeric) @ numeric {
+        let fib = Fibonacci(n);
+        print("%th fibonacci = %", formats=array(n + 1, fib));
+        return fib;
+      };
+
+      # 11th = 89
+      pipeline FibonacciPipeline89 {
+        10 -> Test -> Return;
+      };
+
+      # 26th = 121393 (FIXME: slow due to heap allocations and
+      # evaluating condition func of both sides)
+      pipeline FibonacciPipeline {
+        25 -> Test -> Return;
+      };
+    )";
+    run(fibonacci_test);
   }
   return 0;
 }

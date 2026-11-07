@@ -21,57 +21,54 @@ using namespace state::tokenizer;
 
 export namespace state::interpreter {
 class Environment {
-  // clang-format off
-  std::unordered_map<
-    std::string_view,
-    RuntimeValue,
-    StringHash,
-    std::equal_to<>
-  > variables_;
-  // clang-format on
+  std::vector<std::pair<std::string_view, RuntimeValue>> variables_;
   std::shared_ptr<Environment> enclosing_;
 
  public:
-  Environment(std::shared_ptr<Environment> enclosing = nullptr)
-      : enclosing_{std::move(enclosing)} {}
+  explicit Environment(
+    std::shared_ptr<Environment> enclosing = nullptr,
+    std::size_t reserve_cap = 4UZ
+  )
+      : enclosing_{std::move(enclosing)} {
+    if(reserve_cap > 0UZ)
+      variables_.reserve(reserve_cap);
+  }
 
   auto define(std::string_view name, RuntimeValue value) -> void {
-    variables_[name] = std::move(value);
+    for(auto& [k, v] : variables_) {
+      if(k == name) {
+        v = std::move(value);
+        return;
+      }
+    }
+    variables_.emplace_back(name, std::move(value));
   }
 
   [[nodiscard]] auto get(std::string_view name) const noexcept
-    -> std::optional<RuntimeValue> {
-    if(auto const it = variables_.find(name); it != variables_.end())
-      return it->second;
+    -> RuntimeValue const* {
+    for(auto const& [k, v] : variables_) {
+      if(k == name)
+        return &v;
+    }
 
     if(enclosing_)
       return enclosing_->get(name);
 
-    return std::nullopt;
+    return nullptr;
   }
 };
 
 class UserCallable : public Callable {
-  struct RequiredParam {
-    std::string_view name;
-    MaskType type_mask{};
-  };
-
-  struct DefaultParam {
-    std::string_view name;
-    MaskType type_mask{};
-    RuntimeValue fixed_value;
-  };
-
   LambdaExpr const* lambda_{nullptr};
   std::string func_name_;
   std::shared_ptr<Environment> closure_;
   class Interpreter* interpreter_{nullptr};
 
-  std::vector<RequiredParam> required_params_;
-  std::vector<DefaultParam> default_params_;
+  std::vector<RuntimeValue> fixed_defaults_;
+  std::size_t required_count_{0UZ};
   std::string_view first_param_name_;
   bool has_explicit_input_param_{false};
+  bool has_any_defaults_{false};
 
   // deep copies the value if underlying RuntimeValue is a pointer
   [[nodiscard]] static auto clone_if_mutable(RuntimeValue const& val)
@@ -86,6 +83,9 @@ class UserCallable : public Callable {
       return RuntimeValue{std::make_shared<Eigen::MatrixXd>(**mat)};
     return val;
   }
+
+  template <typename FindFn>
+  [[nodiscard]] auto invoke_impl(FindFn&& find_arg) -> Expected<RuntimeValue>;
 
  public:
   UserCallable(
@@ -102,10 +102,12 @@ class UserCallable : public Callable {
           lambda && !lambda->params.empty() ? lambda->params[0].name : ""} {
     if(lambda_) {
       for(auto const& p : lambda_->params) {
-        if(p.name == "input") {
+        if(p.name == "input")
           has_explicit_input_param_ = true;
-          break;
-        }
+        if(p.has_default())
+          has_any_defaults_ = true;
+        else
+          ++required_count_;
       }
     }
   }
@@ -116,22 +118,30 @@ class UserCallable : public Callable {
     return lambda_;
   }
 
-  [[nodiscard]] auto required_params() const noexcept
-    -> std::span<RequiredParam const> {
-    return required_params_;
+  [[nodiscard]] auto required_count() const noexcept -> std::size_t {
+    return required_count_;
   }
 
   [[nodiscard]] auto name() const noexcept -> std::string_view override {
     return func_name_;
   }
 
+  [[nodiscard]] auto return_type_mask() const noexcept -> MaskType override {
+    return lambda_ ? lambda_->return_type_mask
+                   : std::to_underlying(TypeFlag::Any);
+  }
+
   [[nodiscard]] auto call(ArgsMap const& args)
     -> Expected<RuntimeValue> override;
+
+  [[nodiscard]] auto call_span(
+    std::span<std::pair<std::string_view, RuntimeValue> const> args
+  ) -> Expected<RuntimeValue>;
 };
 
 class Interpreter {
   std::shared_ptr<Environment> globals_;
-  Registry registry_;
+  Registry const& registry_;
   std::string_view source_;
 
   // clang-format off
@@ -146,8 +156,12 @@ class Interpreter {
   using StmtResult = Expected<std::optional<RuntimeValue>>;
 
  public:
-  Interpreter(std::string_view source)
-      : globals_{std::make_shared<Environment>()}, source_{source} {}
+  explicit Interpreter(
+    std::string_view source, Registry const& registry = Registry::instance()
+  )
+      : globals_{std::make_shared<Environment>()},
+        registry_{registry},
+        source_{source} {}
 
   [[nodiscard]] auto execute(std::vector<Decl> const& ast) -> Expected<void> {
     std::vector<std::shared_ptr<UserCallable>> registered_callables;
@@ -722,7 +736,7 @@ class Interpreter {
         if(state_name == "Return")
           break;
 
-        auto callable_opt = globals_->get(state_name);
+        auto const* callable_opt = globals_->get(state_name);
         if(!callable_opt) {
           return make_error(
             ErrorCode::UndefinedSymbol,
@@ -732,7 +746,7 @@ class Interpreter {
           );
         }
 
-        auto const* callable_ptr = std::get_if<LambdaType>(&*callable_opt);
+        auto const* callable_ptr = std::get_if<LambdaType>(callable_opt);
         if(!callable_ptr) {
           return make_error(
             ErrorCode::NotInvocable,
@@ -756,10 +770,10 @@ class Interpreter {
 
         ArgsMap args{};
         auto const& ast_params = user_state->get_lambda()->params;
-        auto const req_params = user_state->required_params();
+        auto const req_count = user_state->required_count();
 
         if(
-          current_data.size() < req_params.size() ||
+          current_data.size() < req_count ||
           current_data.size() > ast_params.size()
         ) {
           return make_error(
@@ -767,24 +781,23 @@ class Interpreter {
             "state '{}' expects between {} and {} arguments, but pipeline "
             "provided {}.",
             state_name,
-            req_params.size(),
+            req_count,
             ast_params.size(),
             current_data.size()
           );
         }
 
-        if(current_data.size() == req_params.size()) {
-          for(auto i = 0UZ; i < req_params.size(); ++i) {
-            args[std::string(req_params[i].name)] = current_data[i];
+        if(current_data.size() == req_count) {
+          auto data_idx = 0UZ;
+          for(auto const& param : ast_params) {
+            if(!param.has_default()) {
+              args[std::string(param.name)] = current_data[data_idx++];
+            }
           }
         } else {
           for(auto i = 0UZ; i < current_data.size(); ++i) {
             args[std::string(ast_params[i].name)] = current_data[i];
           }
-        }
-
-        for(auto i = 0UZ; i < ast_params.size(); ++i) {
-          args[std::string(ast_params[i].name)] = current_data[i];
         }
 
         std::println("  -> transitioning into state {}", state_name);
@@ -865,8 +878,8 @@ class Interpreter {
 
   [[nodiscard]] auto evaluate_impl(VariableExpr const& expr)
     -> Expected<RuntimeValue> {
-    if(auto val = globals_->get(expr.name)) {
-      return *std::move(val);
+    if(auto const* val = globals_->get(expr.name)) {
+      return *val;
     }
     if(auto const it = registry_.find(expr.name); it != registry_.end()) {
       return RuntimeValue{LambdaType{it->second}};
@@ -930,7 +943,7 @@ class Interpreter {
     if(auto it = registry_.find(expr->function_name); it != registry_.end()) {
       callable = it->second;
     } else {
-      auto potential_func = globals_->get(expr->function_name);
+      auto const* potential_func = globals_->get(expr->function_name);
       if(!potential_func) {
         auto err = make_error(
           ErrorCode::UndefinedSymbol,
@@ -942,7 +955,7 @@ class Interpreter {
         );
         return err;
       }
-      auto const* fn_ptr = std::get_if<LambdaType>(&*potential_func);
+      auto const* fn_ptr = std::get_if<LambdaType>(potential_func);
       if(!fn_ptr) {
         auto err = make_error(
           ErrorCode::NotInvocable,
@@ -955,6 +968,24 @@ class Interpreter {
         return err;
       }
       callable = *fn_ptr;
+    }
+
+    if(auto* user_fn = dynamic_cast<UserCallable*>(callable.get())) {
+      std::vector<std::pair<std::string_view, RuntimeValue>> eval_args;
+      eval_args.reserve(expr->arguments.size());
+      for(auto const& arg : expr->arguments) {
+        auto val_res = evaluate(arg.value);
+        if(!val_res)
+          return val_res;
+        eval_args.emplace_back(arg.name, std::move(*val_res));
+      }
+      auto call_res = user_fn->call_span(eval_args);
+      if(!call_res) {
+        call_res.error().attach_location(
+          expr->line, expr->column, expr->function_name, source_
+        );
+      }
+      return call_res;
     }
 
     ArgsMap evaluated_args{};
@@ -979,104 +1010,68 @@ class Interpreter {
 };
 
 [[nodiscard]] auto UserCallable::bind_defaults() -> Expected<void> {
-  required_params_.clear();
-  default_params_.clear();
+  if(!has_any_defaults_)
+    return {};
 
-  for(auto const& param : lambda_->params) {
-    if(!param.has_default()) {
-      required_params_.push_back(
-        RequiredParam{
-          .name = param.name,
-          .type_mask = param.type_mask,
-        }
+  fixed_defaults_.clear();
+  fixed_defaults_.resize(lambda_->params.size(), NaType{});
+
+  for(auto i = 0UZ; i < lambda_->params.size(); ++i) {
+    auto const& param = lambda_->params[i];
+    if(!param.has_default())
+      continue;
+
+    auto val_res = interpreter_->evaluate_expr(param.default_value, closure_);
+    if(!val_res) {
+      val_res.error().attach_location(
+        param.line, param.column, param.name, interpreter_->get_source()
       );
-    } else {
-      auto val_res = interpreter_->evaluate_expr(param.default_value, closure_);
-      if(!val_res) {
-        val_res.error().attach_location(
-          param.line, param.column, param.name, interpreter_->get_source()
-        );
-        return std::unexpected(std::move(val_res.error()));
-      }
-
-      if(
-        auto chk =
-          interpreter_->check_type(param.name, param.type_mask, *val_res);
-        !chk
-      ) {
-        chk.error().attach_location(
-          param.line, param.column, param.name, interpreter_->get_source()
-        );
-        return std::unexpected(std::move(chk.error()));
-      }
-
-      default_params_.push_back(
-        DefaultParam{
-          .name = param.name,
-          .type_mask = param.type_mask,
-          .fixed_value = std::move(*val_res),
-        }
-      );
-    }
-  }
-  return {};
-}
-
-[[nodiscard]] auto UserCallable::call(ArgsMap const& args)
-  -> Expected<RuntimeValue> {
-  auto local_env = std::make_shared<Environment>(closure_);
-
-  auto find_arg = [&](std::string_view p_name) -> RuntimeValue const* {
-    if(auto const it = args.find(p_name); it != args.end()) {
-      return &it->second;
-    }
-    if(!has_explicit_input_param_ && p_name == first_param_name_) {
-      if(auto const in_it = args.find("input"); in_it != args.end()) {
-        return &in_it->second;
-      }
-      if(auto const idx_it = args.find("_0"); idx_it != args.end()) {
-        return &idx_it->second;
-      }
-    }
-    return nullptr;
-  };
-
-  // check and assign required parameters
-  for(auto const& req : required_params_) {
-    auto const* matched_arg = find_arg(req.name);
-    if(!matched_arg) {
-      return make_error(
-        ErrorCode::MissingArgument,
-        "in '{}': required parameter '{}' was not provided.",
-        name(),
-        req.name
-      );
+      return std::unexpected(std::move(val_res.error()));
     }
 
     if(
       auto chk =
-        interpreter_->check_type(req.name, req.type_mask, *matched_arg);
+        interpreter_->check_type(param.name, param.type_mask, *val_res);
       !chk
     ) {
+      chk.error().attach_location(
+        param.line, param.column, param.name, interpreter_->get_source()
+      );
       return std::unexpected(std::move(chk.error()));
     }
 
-    local_env->define(req.name, *matched_arg);
+    fixed_defaults_[i] = std::move(*val_res);
   }
+  return {};
+}
 
-  // check default parameter; if not given, use fixed, precalculated value
-  for(auto const& def : default_params_) {
-    if(auto const* matched_arg = find_arg(def.name)) {
+template <typename FindFn>
+[[nodiscard]] auto UserCallable::invoke_impl(FindFn&& find_arg)
+  -> Expected<RuntimeValue> {
+  auto local_env = std::make_shared<Environment>(
+    closure_, lambda_->params.size() + lambda_->body.size()
+  );
+
+  for(auto i = 0UZ; i < lambda_->params.size(); ++i) {
+    auto const& param = lambda_->params[i];
+    if(auto const* matched_arg = find_arg(param.name)) {
       if(
         auto chk =
-          interpreter_->check_type(def.name, def.type_mask, *matched_arg);
+          interpreter_->check_type(param.name, param.type_mask, *matched_arg);
         !chk
       ) {
         return std::unexpected(std::move(chk.error()));
       }
-      local_env->define(def.name, *matched_arg);
+      local_env->define(param.name, *matched_arg);
+    } else if(param.has_default()) {
+      local_env->define(param.name, clone_if_mutable(fixed_defaults_[i]));
     } else {
-      local_env->define(def.name, clone_if_mutable(def.fixed_value));
+      return make_error(
+        ErrorCode::MissingArgument,
+        "in '{}': required parameter '{}' was not provided.",
+        name(),
+        param.name
+      );
     }
   }
 
@@ -1093,5 +1088,41 @@ class Interpreter {
   }
 
   return result;
+}
+
+[[nodiscard]] auto UserCallable::call(ArgsMap const& args)
+  -> Expected<RuntimeValue> {
+  return invoke_impl([&](std::string_view p_name) -> RuntimeValue const* {
+    if(auto const it = args.find(p_name); it != args.end()) {
+      return &it->second;
+    }
+    if(!has_explicit_input_param_ && p_name == first_param_name_) {
+      if(auto const in_it = args.find("input"); in_it != args.end()) {
+        return &in_it->second;
+      }
+      if(auto const idx_it = args.find("_0"); idx_it != args.end()) {
+        return &idx_it->second;
+      }
+    }
+    return nullptr;
+  });
+}
+
+[[nodiscard]] auto UserCallable::call_span(
+  std::span<std::pair<std::string_view, RuntimeValue> const> args
+) -> Expected<RuntimeValue> {
+  return invoke_impl([&](std::string_view p_name) -> RuntimeValue const* {
+    for(auto const& [k, v] : args) {
+      if(k == p_name)
+        return &v;
+    }
+    if(!has_explicit_input_param_ && p_name == first_param_name_) {
+      for(auto const& [k, v] : args) {
+        if(k == "input" || k.empty())
+          return &v;
+      }
+    }
+    return nullptr;
+  });
 }
 } // namespace state::interpreter

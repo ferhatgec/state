@@ -178,17 +178,7 @@ class PrettyPrinter {
   }
 
   auto operator()(std::unique_ptr<LambdaExpr> const& expr) -> void {
-    print_indent();
-    std::print(stream_.get(), "Params: ");
-    for(auto const& p : expr->params) {
-      std::print(stream_.get(), "{}({:016b}", p.name, p.type_mask);
-      if(p.has_default()) {
-        std::print(stream_.get(), " = ");
-        print_expr(p.default_value);
-      }
-      std::print(stream_.get(), ") ");
-    }
-    std::println(stream_.get(), "");
+    (*this)(*expr);
   }
 
   auto operator()(LambdaExpr const& expr) -> void {
@@ -201,7 +191,12 @@ class PrettyPrinter {
     print_indent();
     std::print(stream_.get(), "Params: ");
     for(auto const& p : expr.params) {
-      std::print(stream_.get(), "{}({:016b}) ", p.name, p.type_mask);
+      std::print(stream_.get(), "{}({:016b}", p.name, p.type_mask);
+      if(p.has_default()) {
+        std::print(stream_.get(), " = ");
+        print_expr(p.default_value);
+      }
+      std::print(stream_.get(), ") ");
     }
     std::println(stream_.get(), "");
 
