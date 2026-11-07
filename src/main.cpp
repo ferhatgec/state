@@ -27,6 +27,13 @@ auto run(std::string_view code) -> void {
   validator::SemanticValidator sem_val{};
   auto const ast = parser.parse_program();
 
+  if(parser.has_errors()) {
+    for(auto const& err : parser.errors()) {
+      std::println("{}", err);
+    }
+    return;
+  }
+
   if(auto val_res = sem_val.validate(ast, code); !val_res) {
     for(auto const& err : val_res.error()) {
       std::println("{}", err);

@@ -53,6 +53,10 @@ class Tokenizer {
     return cached_token_;
   }
 
+  [[nodiscard]] auto source() const noexcept -> std::string_view {
+    return source_;
+  }
+
  private:
   // TODO: char32_t for supporting Unicode code points
   //       (regarding all char accessing funcs)

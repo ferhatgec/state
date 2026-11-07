@@ -51,7 +51,11 @@ target_compile_definitions(state PRIVATE BOOST_MATH_STANDALONE)
 if(MSVC)
   target_compile_options(state PRIVATE /arch:AVX2 /EHsc /Zc:preprocessor /bigobj)
 elseif(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
-  target_compile_options(state PRIVATE -O3 -march=native -mavx2)
+  target_compile_options(
+    state PRIVATE
+    -mavx2
+    $<$<NOT:$<CONFIG:Debug>>:-O3 -march=native>
+  )
 endif()
 
 target_sources(

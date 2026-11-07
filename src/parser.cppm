@@ -2,9 +2,6 @@
 // Copyright (c) 2026 Ferhat Geçdoğan.
 // This file is part of statE.
 //
-module;
-#include <cstdio> // stdout, stderr
-
 export module parser;
 
 import std;
@@ -14,6 +11,7 @@ import token_type;
 import state;
 
 using namespace state::tokenizer;
+using namespace state::runtime_value;
 
 export namespace state::parser {
 struct BinaryExpr;
@@ -153,7 +151,8 @@ class Parser {
   Token previous_{};
   // do not skip when encounter an error;
   // instead, find a stop token and continue from there.
-  bool had_error_{false};
+  bool panic_mode_{false};
+  std::vector<ParseError> errors_;
 
  public:
   explicit Parser(Tokenizer& lexer) noexcept : lexer_(lexer) {
@@ -169,7 +168,17 @@ class Parser {
   auto operator=(Parser const&) -> Parser& = delete;
   auto operator=(Parser&&) -> Parser& = delete;
 
+  [[nodiscard]] auto has_errors() const noexcept -> bool {
+    return !errors_.empty();
+  }
+
+  [[nodiscard]] auto errors() const noexcept -> std::span<ParseError const> {
+    return errors_;
+  }
+
   [[nodiscard]] auto parse_program() -> std::vector<Decl> {
+    errors_.clear();
+    panic_mode_ = false;
     std::vector<Decl> declarations;
     // no global state in statE.
     // everything must be defined inside func/state/pipeline
@@ -719,21 +728,21 @@ class Parser {
   }
 
   auto error(Token const& token, std::string_view message) -> void {
-    if(had_error_)
+    if(panic_mode_)
       return; // to prevent cascade
-    had_error_ = true;
-    std::println(
-      stderr,
-      "parse error at {}:{} ({}): {}",
+    panic_mode_ = true;
+    errors_.emplace_back(
+      ErrorCode::SyntaxError,
       token.line,
       token.column,
-      token.spelling,
-      message
+      token.spelling.empty() ? "syntax" : token.spelling,
+      lexer_.source(),
+      std::string{message}
     );
   }
 
   auto synchronize() noexcept -> void {
-    had_error_ = false;
+    panic_mode_ = false;
     while(current_.type != TokenType::EndOfFile) {
       if(previous_.type == TokenType::Semicolon)
         return;

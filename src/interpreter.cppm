@@ -534,18 +534,9 @@ class Interpreter {
         case TokenType::OpMultiply:
           return RuntimeValue{std::make_shared<Eigen::MatrixXd>(lm * s)};
         case TokenType::OpDivide:
-          if(s == 0.0) {
-            return make_error(
-              ErrorCode::InvalidArgumentValue, "matrix division by zero."
-            );
-          }
-          return RuntimeValue{std::make_shared<Eigen::MatrixXd>(lm / s)};
+          return RuntimeValue{
+            std::make_shared<Eigen::MatrixXd>((lm.array() / s).matrix())};
         case TokenType::OpModulo:
-          if(s == 0.0) {
-            return make_error(
-              ErrorCode::InvalidArgumentValue, "matrix modulo by zero."
-            );
-          }
           return RuntimeValue{std::make_shared<Eigen::MatrixXd>(
             lm.unaryExpr([s](double a) { return std::fmod(a, s); })
           )};
@@ -899,6 +890,13 @@ class Interpreter {
     if(!left_res)
       return left_res;
 
+    if(auto const* lb = std::get_if<BooleanType>(&*left_res)) {
+      if(expr->op.type == TokenType::KwAnd && !*lb)
+        return RuntimeValue{false};
+      if(expr->op.type == TokenType::KwOr && *lb)
+        return RuntimeValue{true};
+    }
+
     auto right_res = evaluate(expr->right);
     if(!right_res)
       return right_res;
@@ -990,9 +988,21 @@ class Interpreter {
 
     ArgsMap evaluated_args{};
     auto auto_idx = 0UZ;
+    auto const specs = callable->param_specs();
+    bool const map_first_input =
+      callable->has_param_specs() && !specs.empty() &&
+      !std::ranges::any_of(specs, [](ParamSpec const& s) {
+        return s.name == "input";
+      });
     for(auto const& arg : expr->arguments) {
-      auto key = arg.name.empty() ? std::format("_{}", auto_idx++)
-                                  : std::string(arg.name);
+      std::string key;
+      if(arg.name.empty()) {
+        key = std::format("_{}", auto_idx++);
+      } else if(map_first_input && arg.name == "input") {
+        key = std::string(specs[0].name);
+      } else {
+        key = std::string(arg.name);
+      }
       auto val_res = evaluate(arg.value);
       if(!val_res)
         return val_res;

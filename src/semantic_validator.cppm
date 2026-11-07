@@ -218,7 +218,10 @@ class SemanticValidator {
   }
 
   auto validate_lambda_params_and_body(
-    std::string_view decl_name, LambdaExpr const& lambda
+    std::string_view decl_name,
+    LambdaExpr const& lambda,
+    std::uint32_t line = 0U,
+    std::uint32_t column = 0U
   ) -> void {
     for(auto const& param : lambda.params) {
       if(!param.has_default())
@@ -251,11 +254,31 @@ class SemanticValidator {
 
     return_type_stack_.push_back(lambda.return_type_mask);
     scopes_.push_back(std::move(local_scope));
+    bool has_return = false;
     for(auto const& stmt : lambda.body) {
+      if(std::holds_alternative<ReturnStmt>(*stmt)) {
+        has_return = true;
+      }
       validate_stmt(*stmt);
     }
     scopes_.pop_back();
     return_type_stack_.pop_back();
+
+    if(
+      !has_return &&
+      (lambda.return_type_mask & std::to_underlying(TypeFlag::Na)) == 0
+    ) {
+      record_error(
+        ErrorCode::TypeMismatch,
+        line,
+        column,
+        decl_name,
+        "function/state '{}' expects return type '{}', but has no return "
+        "statement.",
+        decl_name,
+        mask_to_string(lambda.return_type_mask)
+      );
+    }
   }
 
   auto validate_decl(StateDecl const& state) -> void {
@@ -280,25 +303,27 @@ class SemanticValidator {
       );
     }
 
-    validate_lambda_params_and_body(state.name, state.lambda);
+    validate_lambda_params_and_body(
+      state.name, state.lambda, state.line, state.column
+    );
   }
 
   auto validate_decl(FuncDecl const& func) -> void {
-    validate_lambda_params_and_body(func.name, func.lambda);
+    validate_lambda_params_and_body(
+      func.name, func.lambda, func.line, func.column
+    );
   }
 
   auto validate_decl(PipelineDecl const& pipeline) -> void {
     scopes_.emplace_back();
     for(auto const& trans : pipeline.transitions) {
+      std::vector<MaskType> current_masks;
+      current_masks.reserve(trans.initial_args.size());
       for(auto const& arg : trans.initial_args) {
         validate_expr(arg);
+        current_masks.push_back(infer_expr_type(arg));
       }
 
-      MaskType last_ret_mask = trans.initial_args.size() == 1UZ
-                                 ? infer_expr_type(trans.initial_args[0])
-                                 : std::to_underlying(TypeFlag::Any);
-
-      bool is_first_step = true;
       for(auto const& call : trans.function_chain) {
         if(call == "Return") {
           break;
@@ -314,38 +339,84 @@ class SemanticValidator {
             pipeline.name,
             call
           );
-          last_ret_mask = std::to_underlying(TypeFlag::Any);
-        } else {
-          auto const& sig = st_it->second;
-          auto const provided_count =
-            is_first_step ? trans.initial_args.size() : 1UZ;
-          auto const min_count = sig.required_params.size();
-          auto const max_count =
-            sig.ordered_params ? sig.ordered_params->size() : min_count;
-          if(provided_count < min_count || provided_count > max_count) {
-            record_error(
-              ErrorCode::MissingArgument,
-              pipeline.line,
-              pipeline.column,
-              call,
-              "state '{}' expects between {} and {} arguments, but pipeline "
-              "'{}' provided {}.",
-              call,
-              min_count,
-              max_count,
-              pipeline.name,
-              provided_count
-            );
-          }
-          last_ret_mask = sig.return_type_mask;
+          current_masks = {std::to_underlying(TypeFlag::Any)};
+          continue;
         }
-        is_first_step = false;
+
+        auto const& sig = st_it->second;
+        auto const provided_count = current_masks.size();
+        auto const min_count = sig.required_params.size();
+        auto const max_count =
+          sig.ordered_params ? sig.ordered_params->size() : min_count;
+        if(provided_count < min_count || provided_count > max_count) {
+          record_error(
+            ErrorCode::MissingArgument,
+            pipeline.line,
+            pipeline.column,
+            call,
+            "state '{}' expects between {} and {} arguments, but pipeline '{}' "
+            "provided {}.",
+            call,
+            min_count,
+            max_count,
+            pipeline.name,
+            provided_count
+          );
+        } else if(sig.ordered_params) {
+          auto const& ast_params = *sig.ordered_params;
+          if(provided_count == min_count) {
+            auto data_idx = 0UZ;
+            for(auto const& param : ast_params) {
+              if(!param.has_default()) {
+                MaskType const arg_mask = current_masks[data_idx++];
+                if(arg_mask != 0 && (param.type_mask & arg_mask) == 0) {
+                  record_error(
+                    ErrorCode::TypeMismatch,
+                    pipeline.line,
+                    pipeline.column,
+                    call,
+                    "pipeline '{}' passes incompatible type '{}' to parameter "
+                    "'{}' of state '{}' (expected '{}').",
+                    pipeline.name,
+                    mask_to_string(arg_mask),
+                    param.name,
+                    call,
+                    mask_to_string(param.type_mask)
+                  );
+                }
+              }
+            }
+          } else {
+            for(auto i = 0UZ; i < provided_count; ++i) {
+              MaskType const arg_mask = current_masks[i];
+              auto const& param = ast_params[i];
+              if(arg_mask != 0 && (param.type_mask & arg_mask) == 0) {
+                record_error(
+                  ErrorCode::TypeMismatch,
+                  pipeline.line,
+                  pipeline.column,
+                  call,
+                  "pipeline '{}' passes incompatible type '{}' to parameter "
+                  "'{}' of state '{}' (expected '{}').",
+                  pipeline.name,
+                  mask_to_string(arg_mask),
+                  param.name,
+                  call,
+                  mask_to_string(param.type_mask)
+                );
+              }
+            }
+          }
+        }
+        current_masks = {sig.return_type_mask};
       }
 
       if(!trans.target_var.empty()) {
-        scopes_.back()[trans.target_var] =
-          last_ret_mask != 0 ? last_ret_mask
-                             : std::to_underlying(TypeFlag::Any);
+        MaskType const out_mask =
+          !current_masks.empty() && current_masks[0] != 0
+            ? current_masks[0]
+            : std::to_underlying(TypeFlag::Any);
+        scopes_.back()[trans.target_var] = out_mask;
       }
     }
     scopes_.pop_back();
@@ -473,6 +544,86 @@ class SemanticValidator {
     validate_lambda_params_and_body("anonymous", *expr);
   }
 
+  auto validate_builtin_call(CallExpr const& expr, Callable const& builtin_fn)
+    -> void {
+    if(!builtin_fn.has_param_specs()) {
+      return;
+    }
+
+    auto const specs = builtin_fn.param_specs();
+    bool const has_explicit_input = std::ranges::any_of(
+      specs, [](ParamSpec const& p) { return p.name == "input"; }
+    );
+
+    std::unordered_set<std::string_view> provided_params;
+    provided_params.reserve(expr.arguments.size());
+
+    for(auto const& arg : expr.arguments) {
+      std::string_view target_name = arg.name;
+      if(target_name == "input" && !has_explicit_input && !specs.empty()) {
+        target_name = specs[0].name;
+      }
+
+      auto const spec_it = std::ranges::find_if(specs, [&](ParamSpec const& p) {
+        return p.name == target_name;
+      });
+      if(spec_it == specs.end()) {
+        record_error(
+          ErrorCode::UnknownArgument,
+          expr.line,
+          expr.column,
+          expr.function_name,
+          "built-in function '{}' has no parameter named '{}'.",
+          expr.function_name,
+          arg.name
+        );
+        continue;
+      }
+
+      if(!provided_params.insert(target_name).second) {
+        record_error(
+          ErrorCode::DuplicateArgument,
+          expr.line,
+          expr.column,
+          expr.function_name,
+          "parameter '{}' is provided multiple times in call to '{}'.",
+          target_name,
+          expr.function_name
+        );
+        continue;
+      }
+
+      MaskType const arg_mask = infer_expr_type(arg.value);
+      if(arg_mask != 0 && (spec_it->type_mask & arg_mask) == 0) {
+        record_error(
+          ErrorCode::TypeMismatch,
+          expr.line,
+          expr.column,
+          expr.function_name,
+          "argument '{}' in call to '{}' expects type '{}', but given '{}'.",
+          target_name,
+          expr.function_name,
+          mask_to_string(spec_it->type_mask),
+          mask_to_string(arg_mask)
+        );
+      }
+    }
+
+    for(auto const& spec : specs) {
+      if(!spec.has_default && !provided_params.contains(spec.name)) {
+        record_error(
+          ErrorCode::MissingArgument,
+          expr.line,
+          expr.column,
+          expr.function_name,
+          "missing required argument '{}' in call to built-in function '{}'.",
+          spec.name,
+          expr.function_name
+        );
+      }
+    }
+  }
+
   auto validate_expr_impl(std::unique_ptr<CallExpr> const& expr) -> void {
     for(auto const& [name, value] : expr->arguments) {
       validate_expr(value);
@@ -490,7 +641,11 @@ class SemanticValidator {
       return;
     }
 
-    if(registry_.contains(expr->function_name)) {
+    if(
+      auto const reg_it = registry_.find(expr->function_name);
+      reg_it != registry_.end()
+    ) {
+      validate_builtin_call(*expr, *reg_it->second);
       return;
     }
 

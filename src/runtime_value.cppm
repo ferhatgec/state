@@ -82,6 +82,7 @@ enum class ErrorCode : std::uint16_t {
   MissingPipeline,
   UnknownArgument,
   DuplicateArgument,
+  SyntaxError,
 };
 
 [[nodiscard]] constexpr auto error_code_name(ErrorCode code) noexcept
@@ -124,6 +125,8 @@ enum class ErrorCode : std::uint16_t {
       return "UnknownArgument";
     case DuplicateArgument:
       return "DuplicateArgument";
+    case SyntaxError:
+      return "SyntaxError";
   }
   return "Error";
 }
@@ -370,6 +373,23 @@ class Error {
 
 using RuntimeError = Error;
 using SemanticError = Error;
+using ParseError = Error;
+
+struct ParamSpec {
+  std::string_view name;
+  MaskType type_mask{std::to_underlying(TypeFlag::Any)};
+  bool has_default{false};
+
+  constexpr ParamSpec(
+    std::string_view n,
+    MaskType m = std::to_underlying(TypeFlag::Any),
+    bool def = false
+  ) noexcept
+      : name{n}, type_mask{m}, has_default{def} {}
+
+  constexpr ParamSpec(std::string_view n, TypeFlag f, bool def = false) noexcept
+      : name{n}, type_mask{std::to_underlying(f)}, has_default{def} {}
+};
 
 template <typename T>
 using Expected = std::expected<T, Error>;
@@ -435,6 +455,13 @@ struct Callable {
   [[nodiscard]] virtual auto name() const -> std::string_view = 0;
   [[nodiscard]] virtual auto return_type_mask() const noexcept -> MaskType {
     return std::to_underlying(TypeFlag::Any);
+  }
+  [[nodiscard]] virtual auto has_param_specs() const noexcept -> bool {
+    return false;
+  }
+  [[nodiscard]] virtual auto param_specs() const noexcept
+    -> std::span<ParamSpec const> {
+    return {};
   }
 };
 
