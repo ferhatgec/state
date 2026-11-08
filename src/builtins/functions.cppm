@@ -42,7 +42,7 @@ enum class BuiltinFunctions : std::uint16_t {
   SetSeed, RandInt, Sample, Shuffle, TrainTestSplit,
   DropNa, Mean, Median, Var, Sd, Min, Max, Sum,
   Quantile, Iqr, Skewness, Kurtosis, ZScore,
-  Cov, Cor, TTest, ChiSqTest, Anova, NormalityTest,
+  Cov, Cor, CorTest, TTest, ChiSqTest, Anova, NormalityTest, WilcoxTest, KruskalTest, FriedmanTest, LeveneTest, KsTest, RunsTest, LjungBox,
   Mse, Rmse, Mae, R2Score,
 
   // builtins/linalg.cppm
@@ -95,7 +95,7 @@ constexpr auto builtin_func_kws = std::to_array<std::string_view>({
   "set_seed", "rand_int", "sample", "shuffle", "train_test_split",
   "drop_na", "mean", "median", "var", "sd", "min", "max", "sum",
   "quantile", "iqr", "skewness", "kurtosis", "zscore",
-  "cov", "cor", "t_test", "chisq_test", "anova", "normality_test",
+  "cov", "cor", "cor_test", "t_test", "chisq_test", "anova", "normality_test", "wilcox_test", "kruskal_test", "friedman_test", "levene_test", "ks_test", "runs_test", "ljung_box",
   "mse", "rmse", "mae", "r2_score",
 
   // builtins/linalg.cppm

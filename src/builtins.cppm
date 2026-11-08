@@ -1015,6 +1015,93 @@ class Registry {
       builtin_kws(NormalityTest),
       stats::normality_test_fn,
       TF::Dict,
+      {{"input", TF::Array},
+       {"method", TF::String, true},
+       {"na_rm", TF::Bool, true}}
+    );
+    // cor_test(input: array, y: array, method: string = "pearson", conf_level:
+    // numeric = 0.95) @ dict
+    register_fn(
+      builtin_kws(CorTest),
+      stats::cor_test_fn,
+      TF::Dict,
+      {{"input", TF::Array},
+       {"y", TF::Array},
+       {"method", TF::String, true},
+       {"conf_level", TF::Numeric, true}}
+    );
+    // wilcox_test(input: array, y: array = na, mu: numeric = 0.0, paired: bool
+    // = false, correct: bool = true) @ dict
+    register_fn(
+      builtin_kws(WilcoxTest),
+      stats::wilcox_test_fn,
+      TF::Dict,
+      {{"input", TF::Array},
+       {"y", TF::Array | TF::Na, true},
+       {"mu", TF::Numeric, true},
+       {"paired", TF::Bool, true},
+       {"correct", TF::Bool, true}}
+    );
+    // kruskal_test(input: array, groups: array = na) @ dict
+    register_fn(
+      builtin_kws(KruskalTest),
+      stats::kruskal_test_fn,
+      TF::Dict,
+      {{"input", TF::Array}, {"groups", TF::Array | TF::Na, true}}
+    );
+    // friedman_test(input: matrix|dataframe|array) @ dict
+    register_fn(
+      builtin_kws(FriedmanTest),
+      stats::friedman_test_fn,
+      TF::Dict,
+      {{"input", TF::Matrix | TF::Dataframe | TF::Array}}
+    );
+    // levene_test(input: array, groups: array = na, center: string = "median")
+    // @ dict
+    register_fn(
+      builtin_kws(LeveneTest),
+      stats::levene_test_fn,
+      TF::Dict,
+      {{"input", TF::Array},
+       {"groups", TF::Array | TF::Na, true},
+       {"center", TF::String, true}}
+    );
+    // ks_test(input: array, y: array = na, mean: numeric = 0.0, sd: numeric =
+    // 1.0) @ dict
+    register_fn(
+      builtin_kws(KsTest),
+      stats::ks_test_fn,
+      TF::Dict,
+      {{"input", TF::Array},
+       {"y", TF::Array | TF::Na, true},
+       {"mean", TF::Numeric, true},
+       {"sd", TF::Numeric, true}}
+    );
+    // runs_test(input: array, threshold: numeric = na, na_rm: bool = false) @
+    // dict
+    register_fn(
+      builtin_kws(RunsTest),
+      stats::runs_test_fn,
+      TF::Dict,
+      {{"input", TF::Array},
+       {"threshold", TF::Numeric | TF::Na, true},
+       {"na_rm", TF::Bool, true}}
+    );
+    // ljung_box(input: array, lags: numeric = -1.0, fit_dof: numeric = 0.0,
+    // na_rm: bool = false) @ dict
+    register_fn(
+      builtin_kws(LjungBox),
+      stats::ljung_box_fn,
+      TF::Dict,
+      {{"input", TF::Array},
+       {"lags", TF::Numeric, true},
+       {"fit_dof", TF::Numeric, true},
+       {"na_rm", TF::Bool, true}}
+    );
+    if(false) register_fn(
+      "",
+      stats::normality_test_fn,
+      TF::Dict,
       {{"input", TF::Array}, {"na_rm", TF::Bool, true}}
     );
     // mse(actual: matrix|array, predicted: matrix|array) @ numeric

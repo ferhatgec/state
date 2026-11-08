@@ -718,5 +718,174 @@ auto main([[maybe_unused]] int argc, [[maybe_unused]] char* argv[]) -> int {
     )";
     run(fibonacci_test);
   }
+
+  {
+    std::string_view nonparam_and_assumptions_test = R"(
+      state RunNonParametricTests(start: bool) @ dict {
+        let x: array = array(12.5, 14.2, 15.0, 15.0, 18.3, 21.1, 22.4, 25.0, 27.8, 30.2);
+        let y: array = array(11.0, 13.5, 16.0, 14.8, 17.0, 19.5, 23.0, 24.1, 26.0, 28.5);
+
+        let ct_p: dict = cor_test(input = x, y = y, method = "pearson");
+        print("cor_test(pearson)  -> r: %, t: %, df: %, p: %, CI: [%, %]",
+          formats = array(
+            get(ct_p, keys = "estimate"),
+            get(ct_p, keys = "t_stat"),
+            get(ct_p, keys = "df"),
+            get(ct_p, keys = "p_value"),
+            get(ct_p, keys = "conf_low"),
+            get(ct_p, keys = "conf_high")
+          )
+        );
+
+        let ct_s: dict = cor_test(input = x, y = y, method = "spearman");
+        print("cor_test(spearman) -> rho: %, t: %, S: %, p: %",
+          formats = array(
+            get(ct_s, keys = "estimate"),
+            get(ct_s, keys = "t_stat"),
+            get(ct_s, keys = "s_stat"),
+            get(ct_s, keys = "p_value")
+          )
+        );
+
+        let ct_k: dict = cor_test(input = x, y = y, method = "kendall");
+        print("cor_test(kendall)  -> tau_b: %, z: %, p: %",
+          formats = array(
+            get(ct_k, keys = "estimate"),
+            get(ct_k, keys = "z_stat"),
+            get(ct_k, keys = "p_value")
+          )
+        );
+
+        let wx_paired: dict = wilcox_test(input = x, y = y, paired = true, correct = true);
+        print("wilcox_test(paired)-> V: %, W: %, z: %, p: %",
+          formats = array(
+            get(wx_paired, keys = "v_stat"),
+            get(wx_paired, keys = "w_stat"),
+            get(wx_paired, keys = "z_stat"),
+            get(wx_paired, keys = "p_value")
+          )
+        );
+
+        let wx_indep: dict = wilcox_test(input = x, y = y, paired = false, correct = true);
+        print("wilcox_test(indep) -> U1: %, W: %, z: %, p: %",
+          formats = array(
+            get(wx_indep, keys = "u_stat"),
+            get(wx_indep, keys = "w_stat"),
+            get(wx_indep, keys = "z_stat"),
+            get(wx_indep, keys = "p_value")
+          )
+        );
+
+        let g1: array = array(2.9, 3.0, 2.5, 2.6, 3.2, 3.0);
+        let g2: array = array(3.8, 2.7, 4.0, 2.4, 6.2, 5.1);
+        let g3: array = array(2.8, 3.4, 3.7, 2.2, 2.0, 1.5);
+        let groups_arr: array = array(g1, g2, g3);
+
+        let kw: dict = kruskal_test(input = groups_arr);
+        print("kruskal_test       -> H: %, df: %, p: %",
+          formats = array(
+            get(kw, keys = "h_stat"),
+            get(kw, keys = "df"),
+            get(kw, keys = "p_value")
+          )
+        );
+
+        let lev_med: dict = levene_test(input = groups_arr, center = "median");
+        print("levene(median/BF)  -> F: %, df1: %, df2: %, p: %",
+          formats = array(
+            get(lev_med, keys = "f_stat"),
+            get(lev_med, keys = "df_between"),
+            get(lev_med, keys = "df_within"),
+            get(lev_med, keys = "p_value")
+          )
+        );
+
+        let lev_mean: dict = levene_test(input = groups_arr, center = "mean");
+        print("levene(mean)       -> F: %, df1: %, df2: %, p: %",
+          formats = array(
+            get(lev_mean, keys = "f_stat"),
+            get(lev_mean, keys = "df_between"),
+            get(lev_mean, keys = "df_within"),
+            get(lev_mean, keys = "p_value")
+          )
+        );
+
+        let t1: array = array(4.0, 5.0, 3.0, 4.0, 6.0, 5.0);
+        let t2: array = array(6.0, 7.0, 5.0, 4.0, 8.0, 7.0);
+        let t3: array = array(8.0, 9.0, 6.0, 7.0, 9.0, 8.0);
+        let fr: dict = friedman_test(input = array(t1, t2, t3));
+        print("friedman_test      -> Q: %, df: %, p: %",
+          formats = array(
+            get(fr, keys = "q_stat"),
+            get(fr, keys = "df"),
+            get(fr, keys = "p_value")
+          )
+        );
+
+        let s: array = array(4.2, 5.1, 3.8, 6.4, 4.9, 5.5, 3.2, 7.1, 4.5, 5.8, 6.0, 3.9);
+        let nt_jb: dict = normality_test(input = s, method = "jb");
+        print("normality_test(jb) -> JB: %, p: %, skew: %, kurt: %",
+          formats = array(
+            get(nt_jb, keys = "jb_stat"),
+            get(nt_jb, keys = "p_value"),
+            get(nt_jb, keys = "skewness"),
+            get(nt_jb, keys = "excess_kurtosis")
+          )
+        );
+
+        let nt_ad: dict = normality_test(input = s, method = "ad");
+        print("normality_test(ad) -> A2: %, A*2: %, p: %",
+          formats = array(
+            get(nt_ad, keys = "ad_stat"),
+            get(nt_ad, keys = "ad_star"),
+            get(nt_ad, keys = "p_value")
+          )
+        );
+
+        let ks1: dict = ks_test(input = s, mean = 5.0, sd = 1.2);
+        print("ks_test(1-sample)  -> D: %, p: %",
+          formats = array(
+            get(ks1, keys = "d_stat"),
+            get(ks1, keys = "p_value")
+          )
+        );
+
+        let ks2: dict = ks_test(input = x, y = y);
+        print("ks_test(2-sample)  -> D: %, p: %",
+          formats = array(
+            get(ks2, keys = "d_stat"),
+            get(ks2, keys = "p_value")
+          )
+        );
+
+        let rt: dict = runs_test(input = s);
+        print("runs_test          -> z: %, p: %, runs: %, E[R]: %, med: %",
+          formats = array(
+            get(rt, keys = "z_stat"),
+            get(rt, keys = "p_value"),
+            get(rt, keys = "runs"),
+            get(rt, keys = "expected_runs"),
+            get(rt, keys = "threshold")
+          )
+        );
+
+        let lb: dict = ljung_box(input = s, lags = 3.0);
+        print("ljung_box(lags=3)  -> Q: %, df: %, p: %",
+          formats = array(
+            get(lb, keys = "q_stat"),
+            get(lb, keys = "df"),
+            get(lb, keys = "p_value")
+          )
+        );
+
+        return dict(ok = true);
+      };
+
+      pipeline NonParametricSuite {
+        true -> RunNonParametricTests -> Return;
+      };
+    )";
+    run(nonparam_and_assumptions_test);
+  }
   return 0;
 }

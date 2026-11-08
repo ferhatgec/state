@@ -13,6 +13,7 @@ module;
 #include <boost/math/distributions/fisher_f.hpp>
 #include <boost/math/distributions/gamma.hpp>
 #include <boost/math/distributions/hypergeometric.hpp>
+#include <boost/math/distributions/kolmogorov_smirnov.hpp>
 #include <boost/math/distributions/laplace.hpp>
 #include <boost/math/distributions/logistic.hpp>
 #include <boost/math/distributions/lognormal.hpp>
@@ -254,6 +255,220 @@ struct NumericArrayExtract {
     );
   }
   return std::pair{std::move(*y_true), std::move(*y_pred)};
+}
+
+struct RankResult {
+  std::vector<double> ranks;
+  double tie_sum_t3_minus_t{0.0};
+  std::vector<std::size_t> tie_counts;
+};
+
+// 1-based mid-ranks with tie-group count tracking (for Wilcoxon, Kruskal-Wallis,
+// Friedman, Spearman)
+[[nodiscard]] auto compute_ranks_with_ties(std::span<double const> v)
+  -> RankResult {
+  auto const n = v.size();
+  std::vector<std::size_t> idx(n);
+  std::iota(idx.begin(), idx.end(), 0UZ);
+  std::ranges::sort(idx, [&](std::size_t i, std::size_t j) {
+    return v[i] < v[j];
+  });
+
+  RankResult out{};
+  out.ranks.resize(n);
+  auto i = 0UZ;
+  while(i < n) {
+    std::size_t j = i;
+    while(j + 1UZ < n && v[idx[j + 1UZ]] == v[idx[i]])
+      ++j;
+    double const avg_rank = (0.5 * static_cast<double>(i + j)) + 1.0;
+    for(std::size_t k = i; k <= j; ++k)
+      out.ranks[idx[k]] = avg_rank;
+    auto const t = (j - i) + 1UZ;
+    if(t > 1UZ) {
+      out.tie_counts.push_back(t);
+      double const td = static_cast<double>(t);
+      out.tie_sum_t3_minus_t += (td * td * td) - td;
+    }
+    i = j + 1UZ;
+  }
+  return out;
+}
+
+// extracts k >= 2 numeric group vectors from either array-of-arrays or
+// (input, groups)
+[[nodiscard]] auto extract_group_samples(
+  ArgsMap const& args,
+  std::string_view fn_name,
+  std::source_location loc = std::source_location::current()
+) -> Expected<std::vector<std::vector<double>>> {
+  auto const input_res = get_req_typed<ArrayType>(args, "input", loc);
+  if(!input_res)
+    return std::unexpected(std::move(input_res.error()));
+
+  std::vector<std::vector<double>> group_samples;
+  auto const& in_vec = (**input_res)->get_vec();
+
+  if(
+    auto const grp_it = args.find("groups");
+    grp_it != args.end() && !std::holds_alternative<NaType>(grp_it->second)
+  ) {
+    auto const* grp_arr = std::get_if<ArrayType>(&grp_it->second);
+    if(!grp_arr || (*grp_arr)->get_vec().size() != in_vec.size()) {
+      return make_error(
+        loc,
+        ErrorCode::DimensionMismatch,
+        "'groups' must be an array of the same length as 'input'."
+      );
+    }
+    auto const& g_vec = (*grp_arr)->get_vec();
+    std::unordered_map<std::string, std::size_t> grp_map;
+    for(auto i = 0UZ; i < in_vec.size(); ++i) {
+      if(
+        std::holds_alternative<NaType>(in_vec[i]) ||
+        std::holds_alternative<NaType>(g_vec[i])
+      )
+        continue;
+      auto const* n = std::get_if<NumericType>(&in_vec[i]);
+      if(!n) {
+        return make_error(
+          loc,
+          ErrorCode::InvalidArgumentType,
+          "'input' values in {} must be numeric.",
+          fn_name
+        );
+      }
+      std::string const key = to_string(g_vec[i]);
+      if(auto it = grp_map.find(key); it != grp_map.end()) {
+        group_samples[it->second].push_back(*n);
+      } else {
+        grp_map.emplace(key, group_samples.size());
+        group_samples.push_back({*n});
+      }
+    }
+  } else {
+    for(auto const& item : in_vec) {
+      auto const* sub_arr = std::get_if<ArrayType>(&item);
+      if(!sub_arr) {
+        return make_error(
+          loc,
+          ErrorCode::InvalidArgumentType,
+          "{} expects either an array of arrays or 'input' + 'groups' arrays.",
+          fn_name
+        );
+      }
+      std::vector<double> g;
+      for(auto const& v : (*sub_arr)->get_vec()) {
+        if(auto const* n = std::get_if<NumericType>(&v))
+          g.push_back(*n);
+      }
+      if(!g.empty())
+        group_samples.push_back(std::move(g));
+    }
+  }
+
+  if(group_samples.size() < 2UZ) {
+    return make_error(
+      loc,
+      ErrorCode::DimensionMismatch,
+      "{} requires at least 2 non-empty groups.",
+      fn_name
+    );
+  }
+  return group_samples;
+}
+
+struct KendallResult {
+  double tau_b{0.0};
+  double z_stat{0.0};
+  double p_value{1.0};
+  bool valid{false};
+};
+
+// Kendall's tau-b with tie adjustments and exact Hollander-Wolfe asymptotic
+// variance
+[[nodiscard]] auto compute_kendall_tau_b(
+  std::span<double const> x, std::span<double const> y
+) noexcept -> KendallResult {
+  auto const n = x.size();
+  if(n < 2UZ || x.size() != y.size())
+    return {};
+
+  double concordant{0.0};
+  double discordant{0.0};
+  double extra_x{0.0};
+  double extra_y{0.0};
+
+  for(auto i = 0UZ; i < n; ++i) {
+    for(auto j = i + 1UZ; j < n; ++j) {
+      double const dx = x[i] - x[j];
+      double const dy = y[i] - y[j];
+      if(dx == 0.0 && dy == 0.0)
+        continue;
+      if(dx == 0.0) {
+        extra_y += 1.0;
+      } else if(dy == 0.0) {
+        extra_x += 1.0;
+      } else if((dx > 0.0 && dy > 0.0) || (dx < 0.0 && dy < 0.0)) {
+        concordant += 1.0;
+      } else {
+        discordant += 1.0;
+      }
+    }
+  }
+
+  double const s = concordant - discordant;
+  double const denom = std::sqrt(
+    (concordant + discordant + extra_x) * (concordant + discordant + extra_y)
+  );
+  if(denom <= 0.0)
+    return {};
+
+  double const tau = s / denom;
+  auto const rx = compute_ranks_with_ties(x);
+  auto const ry = compute_ranks_with_ties(y);
+
+  double const nd = static_cast<double>(n);
+  double const v0 = nd * (nd - 1.0) * ((2.0 * nd) + 5.0);
+  double vt{0.0};
+  double v1_x{0.0};
+  double v2_x{0.0};
+  for(auto const tc : rx.tie_counts) {
+    double const t = static_cast<double>(tc);
+    vt += t * (t - 1.0) * ((2.0 * t) + 5.0);
+    v1_x += t * (t - 1.0);
+    v2_x += t * (t - 1.0) * (t - 2.0);
+  }
+  double vu{0.0};
+  double v1_y{0.0};
+  double v2_y{0.0};
+  for(auto const tc : ry.tie_counts) {
+    double const u = static_cast<double>(tc);
+    vu += u * (u - 1.0) * ((2.0 * u) + 5.0);
+    v1_y += u * (u - 1.0);
+    v2_y += u * (u - 1.0) * (u - 2.0);
+  }
+
+  double const v1 = (v1_x * v1_y) / (2.0 * nd * (nd - 1.0));
+  double const v2 =
+    (n > 2UZ) ? ((v2_x * v2_y) / (9.0 * nd * (nd - 1.0) * (nd - 2.0))) : 0.0;
+  double const var_s = ((v0 - vt - vu) / 18.0) + v1 + v2;
+
+  double const z = (var_s > 0.0) ? (s / std::sqrt(var_s)) : 0.0;
+  normal_distribution<double, NoThrowPolicy> norm_dist(0.0, 1.0);
+  errno = 0;
+  double const p_val =
+    (var_s > 0.0) ? (2.0 * cdf(complement(norm_dist, std::abs(z)))) : 1.0;
+  errno = 0;
+
+  return KendallResult{
+    .tau_b = tau,
+    .z_stat = z,
+    .p_value = std::min(1.0, p_val),
+    .valid = true,
+  };
+}
+namespace {
 }
 } // namespace
 } // namespace state::builtins::stats
@@ -2097,13 +2312,14 @@ export namespace state::builtins::stats {
   if(!method_res)
     return std::unexpected(std::move(method_res.error()));
 
-  if(*method_res != "pearson" && *method_res != "spearman") {
+  if(*method_res != "pearson" && *method_res != "spearman" && *method_res != "kendall") {
     return make_error(
       ErrorCode::InvalidArgumentValue,
-      "correlation 'method' must be 'pearson' or 'spearman'."
+      "correlation 'method' must be 'pearson', 'spearman', or 'kendall'."
     );
   }
   bool const is_spearman = (*method_res == "spearman");
+  bool const is_kendall = (*method_res == "kendall");
 
   auto compute_ranks = [](std::span<double const> v) -> std::vector<double> {
     auto const n = v.size();
@@ -2170,6 +2386,10 @@ export namespace state::builtins::stats {
     if(x_clean.size() < 2UZ)
       return RuntimeValue{NaType{}};
 
+    if(is_kendall) {
+      auto const kr = compute_kendall_tau_b(x_clean, y_clean);
+      return kr.valid ? RuntimeValue{kr.tau_b} : RuntimeValue{NaType{}};
+    }
     if(is_spearman) {
       x_clean = compute_ranks(x_clean);
       y_clean = compute_ranks(y_clean);
@@ -2193,6 +2413,71 @@ export namespace state::builtins::stats {
   }
 
   // matrix or dataframe -> pxp correlation matrix
+  if(is_kendall) {
+    Eigen::MatrixXd raw_mat;
+    if(auto const* m_ptr = std::get_if<MatrixType>(*input_res)) {
+      raw_mat = **m_ptr;
+    } else if(auto const* df_ptr = std::get_if<DataFrameType>(*input_res)) {
+      auto col_df =
+        (*df_ptr)->has_collected() ? *df_ptr : (*df_ptr)->collect().value();
+      std::vector<std::vector<double>> num_cols;
+      for(auto const& cn : col_df->get_col_names()) {
+        auto span = col_df->get_column(cn).value();
+        std::vector<double> col_vals;
+        bool ok{true};
+        for(auto const& v : span) {
+          if(auto const* n = std::get_if<NumericType>(&v))
+            col_vals.push_back(*n);
+          else {
+            ok = false;
+            break;
+          }
+        }
+        if(ok && !col_vals.empty())
+          num_cols.push_back(std::move(col_vals));
+      }
+      if(num_cols.empty()) {
+        return make_error(
+          ErrorCode::InvalidArgumentType,
+          "dataframe contains no purely numeric columns for correlation."
+        );
+      }
+      raw_mat.resize(
+        static_cast<Eigen::Index>(num_cols[0].size()),
+        static_cast<Eigen::Index>(num_cols.size())
+      );
+      for(auto c = 0UZ; c < num_cols.size(); ++c)
+        for(auto r = 0UZ; r < num_cols[c].size(); ++r)
+          raw_mat(static_cast<Eigen::Index>(r), static_cast<Eigen::Index>(c)) =
+            num_cols[c][r];
+    } else {
+      return make_error(
+        ErrorCode::InvalidArgumentType,
+        "cor requires two arrays, a matrix, or a dataframe."
+      );
+    }
+    auto const p = raw_mat.cols();
+    auto const n_rows = static_cast<std::size_t>(raw_mat.rows());
+    Eigen::MatrixXd cor_mat = Eigen::MatrixXd::Identity(p, p);
+    std::vector<std::vector<double>> cols(static_cast<std::size_t>(p));
+    for(Eigen::Index c = 0; c < p; ++c) {
+      cols[static_cast<std::size_t>(c)].resize(n_rows);
+      for(std::size_t r = 0UZ; r < n_rows; ++r)
+        cols[static_cast<std::size_t>(c)][r] =
+          raw_mat(static_cast<Eigen::Index>(r), c);
+    }
+    for(Eigen::Index i = 0; i < p; ++i) {
+      for(Eigen::Index j = i + 1; j < p; ++j) {
+        auto const kr = compute_kendall_tau_b(
+          cols[static_cast<std::size_t>(i)], cols[static_cast<std::size_t>(j)]
+        );
+        double const val = kr.valid ? kr.tau_b : 0.0;
+        cor_mat(i, j) = val;
+        cor_mat(j, i) = val;
+      }
+    }
+    return RuntimeValue{std::make_shared<Eigen::MatrixXd>(std::move(cor_mat))};
+  }
   auto cov_res = cov_fn(args);
   if(!cov_res)
     return cov_res;
@@ -2704,6 +2989,81 @@ export namespace state::builtins::stats {
   errno = 0;
 
   auto res = std::make_shared<Dict>();
+  auto const method_res = get_opt_typed<StringType>(args, "method", "jb");
+  if(!method_res)
+    return std::unexpected(std::move(method_res.error()));
+  if(*method_res != "jb" && *method_res != "ad") {
+    return make_error(
+      ErrorCode::InvalidArgumentValue,
+      "normality_test 'method' must be 'jb' (Jarque-Bera) or 'ad' (Anderson-Darling)."
+    );
+  }
+
+  if(*method_res == "ad") {
+    if(vec.size() < 8UZ) {
+      return make_error(
+        ErrorCode::DimensionMismatch,
+        "Anderson-Darling normality_test requires at least 8 valid numeric observations."
+      );
+    }
+    std::vector<double> sorted = vec;
+    std::ranges::sort(sorted);
+    auto const n_sz = sorted.size();
+    double const sd = std::sqrt((m2 * n) / (n - 1.0));
+    if(sd <= 0.0) {
+      return make_error(
+        ErrorCode::InvalidArgumentValue,
+        "Anderson-Darling normality_test requires non-zero sample variance."
+      );
+    }
+
+    normal_distribution<double, NoThrowPolicy> norm_dist(0.0, 1.0);
+    errno = 0;
+    std::vector<double> logp1(n_sz);
+    std::vector<double> logp2(n_sz);
+    constexpr double eps = 1e-15;
+    for(auto i = 0UZ; i < n_sz; ++i) {
+      double const z = (sorted[i] - mean) / sd;
+      double const p1 = std::clamp(cdf(norm_dist, z), eps, 1.0 - eps);
+      double const p2 =
+        std::clamp(cdf(complement(norm_dist, z)), eps, 1.0 - eps);
+      logp1[i] = std::log(p1);
+      logp2[i] = std::log(p2);
+    }
+    errno = 0;
+
+    double h_sum{0.0};
+    for(auto i = 0UZ; i < n_sz; ++i) {
+      double const weight = (2.0 * static_cast<double>(i)) + 1.0;
+      h_sum += weight * (logp1[i] + logp2[n_sz - 1UZ - i]);
+    }
+    double const a2 = -n - (h_sum / n);
+    double const aa = (1.0 + (0.75 / n) + (2.25 / (n * n))) * a2;
+
+    // D'Agostino & Stephens (1986), Table 4.9 / R nortest::ad.test
+    double ad_p{0.0};
+    if(aa < 0.2) {
+      ad_p = 1.0 - std::exp(-13.436 + (101.14 * aa) - (223.73 * aa * aa));
+    } else if(aa < 0.34) {
+      ad_p = 1.0 - std::exp(-8.318 + (42.796 * aa) - (59.938 * aa * aa));
+    } else if(aa < 0.6) {
+      ad_p = std::exp(0.9177 - (4.279 * aa) - (1.38 * aa * aa));
+    } else if(aa < 10.0) {
+      ad_p = std::exp(1.2937 - (5.709 * aa) + (0.0186 * aa * aa));
+    } else {
+      ad_p = 3.7e-24;
+    }
+    ad_p = std::clamp(ad_p, 0.0, 1.0);
+
+    res->set("ad_stat", RuntimeValue{a2});
+    res->set("ad_star", RuntimeValue{aa});
+    res->set("p_value", RuntimeValue{ad_p});
+    res->set("skewness", RuntimeValue{skew});
+    res->set("excess_kurtosis", RuntimeValue{ex_kurt});
+    res->set("is_normal", RuntimeValue{BooleanType{ad_p >= 0.05}});
+    return RuntimeValue{std::move(res)};
+  }
+
   res->set("jb_stat", RuntimeValue{jb_stat});
   res->set("p_value", RuntimeValue{p_val});
   res->set("skewness", RuntimeValue{skew});
@@ -2761,5 +3121,937 @@ export namespace state::builtins::stats {
     ss_tot += t * t;
   }
   return RuntimeValue{(ss_tot > 0.0) ? (1.0 - (ss_res / ss_tot)) : 1.0};
+}
+
+[[nodiscard]] auto cor_test_fn(ArgsMap const& args) -> Expected<RuntimeValue> {
+  auto const x_arr_res = get_req_typed<ArrayType>(args, "input");
+  if(!x_arr_res)
+    return std::unexpected(std::move(x_arr_res.error()));
+  auto const y_arr_res = get_req_typed<ArrayType>(args, "y");
+  if(!y_arr_res)
+    return std::unexpected(std::move(y_arr_res.error()));
+  auto const method_res = get_opt_typed<StringType>(args, "method", "pearson");
+  if(!method_res)
+    return std::unexpected(std::move(method_res.error()));
+  auto const conf_res = get_opt_typed<NumericType>(args, "conf_level", 0.95);
+  if(!conf_res)
+    return std::unexpected(std::move(conf_res.error()));
+
+  if(
+    *method_res != "pearson" && *method_res != "spearman" &&
+    *method_res != "kendall"
+  ) {
+    return make_error(
+      ErrorCode::InvalidArgumentValue,
+      "cor_test 'method' must be 'pearson', 'spearman', or 'kendall'."
+    );
+  }
+  double const conf_level = *conf_res;
+  if(conf_level <= 0.0 || conf_level >= 1.0) {
+    return make_error(
+      ErrorCode::InvalidArgumentValue, "'conf_level' must be in (0, 1)."
+    );
+  }
+
+  auto const& xv = (**x_arr_res)->get_vec();
+  auto const& yv = (**y_arr_res)->get_vec();
+  if(xv.size() != yv.size()) {
+    return make_error(
+      ErrorCode::DimensionMismatch,
+      "arrays 'input' ({}) and 'y' ({}) must have the same length.",
+      xv.size(),
+      yv.size()
+    );
+  }
+
+  std::vector<double> x_clean{};
+  std::vector<double> y_clean{};
+  for(auto i = 0UZ; i < xv.size(); ++i) {
+    if(
+      std::holds_alternative<NaType>(xv[i]) ||
+      std::holds_alternative<NaType>(yv[i])
+    )
+      continue;
+    auto const* xn = std::get_if<NumericType>(&xv[i]);
+    auto const* yn = std::get_if<NumericType>(&yv[i]);
+    if(!xn || !yn) {
+      return make_error(
+        ErrorCode::InvalidArgumentType,
+        "cor_test arrays must contain numeric values."
+      );
+    }
+    x_clean.push_back(*xn);
+    y_clean.push_back(*yn);
+  }
+
+  if(x_clean.size() < 3UZ) {
+    return make_error(
+      ErrorCode::DimensionMismatch,
+      "cor_test requires at least 3 complete paired observations."
+    );
+  }
+
+  auto res = std::make_shared<Dict>();
+  if(*method_res == "kendall") {
+    auto const kr = compute_kendall_tau_b(x_clean, y_clean);
+    if(!kr.valid) {
+      return make_error(
+        ErrorCode::InvalidArgumentValue,
+        "cannot compute Kendall correlation on constant data."
+      );
+    }
+    res->set("estimate", RuntimeValue{kr.tau_b});
+    res->set("stat", RuntimeValue{kr.z_stat});
+    res->set("z_stat", RuntimeValue{kr.z_stat});
+    res->set("p_value", RuntimeValue{kr.p_value});
+    res->set("method", RuntimeValue{StringType{"kendall"}});
+    return RuntimeValue{std::move(res)};
+  }
+
+  bool const is_spearman = (*method_res == "spearman");
+  double s_stat{0.0};
+  if(is_spearman) {
+    x_clean = compute_ranks_with_ties(x_clean).ranks;
+    y_clean = compute_ranks_with_ties(y_clean).ranks;
+    for(auto i = 0UZ; i < x_clean.size(); ++i) {
+      double const d = x_clean[i] - y_clean[i];
+      s_stat += d * d;
+    }
+  }
+
+  double const n = static_cast<double>(x_clean.size());
+  double const mx = std::accumulate(x_clean.begin(), x_clean.end(), 0.0) / n;
+  double const my = std::accumulate(y_clean.begin(), y_clean.end(), 0.0) / n;
+  double num{0.0};
+  double dx2{0.0};
+  double dy2{0.0};
+  for(auto i = 0UZ; i < x_clean.size(); ++i) {
+    double const dx = x_clean[i] - mx;
+    double const dy = y_clean[i] - my;
+    num += dx * dy;
+    dx2 += dx * dx;
+    dy2 += dy * dy;
+  }
+  double const denom = std::sqrt(dx2 * dy2);
+  if(denom <= 0.0) {
+    return make_error(
+      ErrorCode::InvalidArgumentValue,
+      "cannot compute correlation test when variance is zero."
+    );
+  }
+
+  double const r = std::clamp(num / denom, -1.0, 1.0);
+  double const df = n - 2.0;
+  double const one_minus_r2 = std::max(0.0, 1.0 - (r * r));
+  double const t_stat =
+    (one_minus_r2 > 0.0)
+      ? (r * std::sqrt(df / one_minus_r2))
+      : std::copysign(std::numeric_limits<double>::infinity(), r);
+
+  students_t_distribution<double, NoThrowPolicy> t_dist(df);
+  errno = 0;
+  double const p_val =
+    std::isfinite(t_stat) ? (2.0 * cdf(complement(t_dist, std::abs(t_stat))))
+                          : 0.0;
+  errno = 0;
+
+  res->set("estimate", RuntimeValue{r});
+  res->set("stat", RuntimeValue{t_stat});
+  res->set("t_stat", RuntimeValue{t_stat});
+  res->set("df", RuntimeValue{df});
+  res->set("p_value", RuntimeValue{p_val});
+  res->set("method", RuntimeValue{*method_res});
+
+  if(is_spearman) {
+    res->set("s_stat", RuntimeValue{s_stat});
+  } else if(x_clean.size() >= 4UZ && std::abs(r) < 1.0) {
+    normal_distribution<double, NoThrowPolicy> norm_dist(0.0, 1.0);
+    errno = 0;
+    double const z_crit =
+      quantile(complement(norm_dist, (1.0 - conf_level) * 0.5));
+    errno = 0;
+    double const z = std::atanh(r);
+    double const se_z = 1.0 / std::sqrt(n - 3.0);
+    res->set("conf_low", RuntimeValue{std::tanh(z - (z_crit * se_z))});
+    res->set("conf_high", RuntimeValue{std::tanh(z + (z_crit * se_z))});
+  }
+  return RuntimeValue{std::move(res)};
+}
+
+[[nodiscard]] auto wilcox_test_fn(ArgsMap const& args)
+  -> Expected<RuntimeValue> {
+  auto const x_arr_res = get_req_typed<ArrayType>(args, "input");
+  if(!x_arr_res)
+    return std::unexpected(std::move(x_arr_res.error()));
+  auto const mu_res = get_opt_typed<NumericType>(args, "mu", 0.0);
+  if(!mu_res)
+    return std::unexpected(std::move(mu_res.error()));
+  auto const paired_res = get_opt_typed<BooleanType>(args, "paired", false);
+  if(!paired_res)
+    return std::unexpected(std::move(paired_res.error()));
+  auto const correct_res = get_opt_typed<BooleanType>(args, "correct", true);
+  if(!correct_res)
+    return std::unexpected(std::move(correct_res.error()));
+
+  auto extract_clean =
+    [](ArrayType const& arr) -> Expected<std::vector<double>> {
+    std::vector<double> out;
+    for(auto const& v : arr->get_vec()) {
+      if(std::holds_alternative<NaType>(v))
+        continue;
+      if(auto const* n = std::get_if<NumericType>(&v))
+        out.push_back(*n);
+      else
+        return make_error(
+          ErrorCode::InvalidArgumentType, "wilcox_test array must be numeric."
+        );
+    }
+    return out;
+  };
+
+  auto x_clean_res = extract_clean(**x_arr_res);
+  if(!x_clean_res)
+    return std::unexpected(std::move(x_clean_res.error()));
+  auto const& x = *x_clean_res;
+
+  bool has_y{false};
+  std::vector<double> y;
+  if(
+    auto const it = args.find("y");
+    it != args.end() && !std::holds_alternative<NaType>(it->second)
+  ) {
+    if(auto const* y_arr = std::get_if<ArrayType>(&it->second)) {
+      auto y_clean_res = extract_clean(*y_arr);
+      if(!y_clean_res)
+        return std::unexpected(std::move(y_clean_res.error()));
+      y = std::move(*y_clean_res);
+      has_y = true;
+    } else {
+      return make_error(
+        ErrorCode::InvalidArgumentType,
+        "argument 'y' in wilcox_test must be an array."
+      );
+    }
+  }
+
+  double const mu = *mu_res;
+  bool const correct = *correct_res;
+  normal_distribution<double, NoThrowPolicy> norm_dist(0.0, 1.0);
+
+  // Wilcoxon Signed-Rank Test (1-sample or paired)
+  if(!has_y || *paired_res) {
+    std::vector<double> diffs;
+    if(*paired_res) {
+      if(!has_y || x.size() != y.size()) {
+        return make_error(
+          ErrorCode::DimensionMismatch,
+          "paired wilcox_test requires 'input' and 'y' arrays of equal length."
+        );
+      }
+      for(auto i = 0UZ; i < x.size(); ++i) {
+        double const d = (x[i] - y[i]) - mu;
+        if(d != 0.0)
+          diffs.push_back(d);
+      }
+    } else {
+      for(double const v : x) {
+        double const d = v - mu;
+        if(d != 0.0)
+          diffs.push_back(d);
+      }
+    }
+
+    if(diffs.size() < 2UZ) {
+      return make_error(
+        ErrorCode::DimensionMismatch,
+        "wilcox_test requires at least 2 non-zero differences."
+      );
+    }
+
+    auto const n_r = diffs.size();
+    std::vector<double> abs_diffs(n_r);
+    for(auto i = 0UZ; i < n_r; ++i)
+      abs_diffs[i] = std::abs(diffs[i]);
+
+    auto const rk = compute_ranks_with_ties(abs_diffs);
+    double w_plus{0.0};
+    double w_minus{0.0};
+    for(auto i = 0UZ; i < n_r; ++i) {
+      if(diffs[i] > 0.0)
+        w_plus += rk.ranks[i];
+      else
+        w_minus += rk.ranks[i];
+    }
+
+    double const nd = static_cast<double>(n_r);
+    double const mean_v = (nd * (nd + 1.0)) / 4.0;
+    double const var_v =
+      ((nd * (nd + 1.0) * ((2.0 * nd) + 1.0)) / 24.0) -
+      (rk.tie_sum_t3_minus_t / 48.0);
+    double const diff = w_plus - mean_v;
+    double const cc =
+      (correct && diff != 0.0) ? std::copysign(0.5, diff) : 0.0;
+    double const z_stat =
+      (var_v > 0.0) ? ((diff - cc) / std::sqrt(var_v)) : 0.0;
+
+    errno = 0;
+    double const p_val =
+      (var_v > 0.0) ? (2.0 * cdf(complement(norm_dist, std::abs(z_stat))))
+                    : 1.0;
+    errno = 0;
+
+    auto res = std::make_shared<Dict>();
+    res->set("v_stat", RuntimeValue{w_plus});
+    res->set("w_stat", RuntimeValue{std::min(w_plus, w_minus)});
+    res->set("z_stat", RuntimeValue{z_stat});
+    res->set("p_value", RuntimeValue{std::min(1.0, p_val)});
+    return RuntimeValue{std::move(res)};
+  }
+
+  // Mann-Whitney U / Wilcoxon Rank-Sum Test (2 independent samples)
+  if(x.size() < 2UZ || y.size() < 2UZ) {
+    return make_error(
+      ErrorCode::DimensionMismatch,
+      "two-sample wilcox_test requires at least 2 observations per group."
+    );
+  }
+
+  auto const n1 = x.size();
+  auto const n2 = y.size();
+  auto const n_tot = n1 + n2;
+  std::vector<double> combined;
+  combined.reserve(n_tot);
+  for(double const v : x)
+    combined.push_back(v - mu);
+  for(double const v : y)
+    combined.push_back(v);
+
+  auto const rk = compute_ranks_with_ties(combined);
+  double r1{0.0};
+  for(auto i = 0UZ; i < n1; ++i)
+    r1 += rk.ranks[i];
+
+  double const n1d = static_cast<double>(n1);
+  double const n2d = static_cast<double>(n2);
+  double const nd = static_cast<double>(n_tot);
+  double const u1 = r1 - ((n1d * (n1d + 1.0)) * 0.5);
+  double const u2 = (n1d * n2d) - u1;
+  double const mean_u = (n1d * n2d) * 0.5;
+  double const var_u =
+    ((n1d * n2d) / 12.0) *
+    ((nd + 1.0) - (rk.tie_sum_t3_minus_t / (nd * (nd - 1.0))));
+  double const diff = u1 - mean_u;
+  double const cc =
+    (correct && diff != 0.0) ? std::copysign(0.5, diff) : 0.0;
+  double const z_stat =
+    (var_u > 0.0) ? ((diff - cc) / std::sqrt(var_u)) : 0.0;
+
+  errno = 0;
+  double const p_val =
+    (var_u > 0.0) ? (2.0 * cdf(complement(norm_dist, std::abs(z_stat)))) : 1.0;
+  errno = 0;
+
+  auto res = std::make_shared<Dict>();
+  res->set("u_stat", RuntimeValue{u1});
+  res->set("u2_stat", RuntimeValue{u2});
+  res->set("w_stat", RuntimeValue{r1});
+  res->set("z_stat", RuntimeValue{z_stat});
+  res->set("p_value", RuntimeValue{std::min(1.0, p_val)});
+  return RuntimeValue{std::move(res)};
+}
+
+[[nodiscard]] auto kruskal_test_fn(ArgsMap const& args)
+  -> Expected<RuntimeValue> {
+  auto groups_res = extract_group_samples(args, "kruskal_test");
+  if(!groups_res)
+    return std::unexpected(std::move(groups_res.error()));
+  auto const& group_samples = *groups_res;
+
+  std::vector<double> pooled;
+  for(auto const& g : group_samples)
+    pooled.insert(pooled.end(), g.begin(), g.end());
+
+  if(pooled.size() <= group_samples.size()) {
+    return make_error(
+      ErrorCode::DimensionMismatch,
+      "not enough total observations ({}) for {} groups in kruskal_test.",
+      pooled.size(),
+      group_samples.size()
+    );
+  }
+
+  auto const rk = compute_ranks_with_ties(pooled);
+  double const n = static_cast<double>(pooled.size());
+  double sum_r2_over_ni{0.0};
+  auto offset = 0UZ;
+  for(auto const& g : group_samples) {
+    double r_sum{0.0};
+    for(auto i = 0UZ; i < g.size(); ++i)
+      r_sum += rk.ranks[offset + i];
+    offset += g.size();
+    sum_r2_over_ni += (r_sum * r_sum) / static_cast<double>(g.size());
+  }
+
+  double const h_raw =
+    ((12.0 / (n * (n + 1.0))) * sum_r2_over_ni) - (3.0 * (n + 1.0));
+  double const tie_corr = 1.0 - (rk.tie_sum_t3_minus_t / ((n * n * n) - n));
+  double const h_stat = (tie_corr > 0.0) ? (h_raw / tie_corr) : 0.0;
+  double const df = static_cast<double>(group_samples.size() - 1UZ);
+
+  chi_squared_distribution<double, NoThrowPolicy> dist(df);
+  errno = 0;
+  double const p_val = cdf(complement(dist, std::max(0.0, h_stat)));
+  errno = 0;
+
+  auto res = std::make_shared<Dict>();
+  res->set("h_stat", RuntimeValue{h_stat});
+  res->set("df", RuntimeValue{df});
+  res->set("p_value", RuntimeValue{p_val});
+  return RuntimeValue{std::move(res)};
+}
+
+[[nodiscard]] auto friedman_test_fn(ArgsMap const& args)
+  -> Expected<RuntimeValue> {
+  auto const input_res = get_req_arg(args, "input");
+  if(!input_res)
+    return std::unexpected(std::move(input_res.error()));
+
+  Eigen::MatrixXd mat;
+  if(auto const* m_ptr = std::get_if<MatrixType>(*input_res)) {
+    mat = **m_ptr;
+  } else if(auto const* df_ptr = std::get_if<DataFrameType>(*input_res)) {
+    auto col_df =
+      (*df_ptr)->has_collected() ? *df_ptr : (*df_ptr)->collect().value();
+    std::vector<std::vector<double>> num_cols;
+    for(auto const& cn : col_df->get_col_names()) {
+      auto span = col_df->get_column(cn).value();
+      std::vector<double> col_vals;
+      bool ok{true};
+      for(auto const& v : span) {
+        if(auto const* n = std::get_if<NumericType>(&v))
+          col_vals.push_back(*n);
+        else {
+          ok = false;
+          break;
+        }
+      }
+      if(ok && !col_vals.empty())
+        num_cols.push_back(std::move(col_vals));
+    }
+    if(num_cols.size() < 2UZ) {
+      return make_error(
+        ErrorCode::DimensionMismatch,
+        "friedman_test dataframe requires at least 2 numeric treatment columns."
+      );
+    }
+    mat.resize(
+      static_cast<Eigen::Index>(num_cols[0].size()),
+      static_cast<Eigen::Index>(num_cols.size())
+    );
+    for(auto c = 0UZ; c < num_cols.size(); ++c)
+      for(auto r = 0UZ; r < num_cols[c].size(); ++r)
+        mat(static_cast<Eigen::Index>(r), static_cast<Eigen::Index>(c)) =
+          num_cols[c][r];
+  } else if(auto const* arr_ptr = std::get_if<ArrayType>(*input_res)) {
+    auto const& outer = (*arr_ptr)->get_vec();
+    if(outer.size() < 2UZ) {
+      return make_error(
+        ErrorCode::DimensionMismatch,
+        "friedman_test requires at least 2 treatment arrays."
+      );
+    }
+    std::vector<std::vector<double>> cols;
+    for(auto const& item : outer) {
+      auto const* sub = std::get_if<ArrayType>(&item);
+      if(!sub) {
+        return make_error(
+          ErrorCode::InvalidArgumentType,
+          "friedman_test array input must be an array of treatment arrays."
+        );
+      }
+      std::vector<double> col;
+      for(auto const& v : (*sub)->get_vec()) {
+        auto const* n = std::get_if<NumericType>(&v);
+        if(!n) {
+          return make_error(
+            ErrorCode::InvalidArgumentType,
+            "friedman_test treatment arrays must contain only numeric values."
+          );
+        }
+        col.push_back(*n);
+      }
+      if(!cols.empty() && col.size() != cols[0].size()) {
+        return make_error(
+          ErrorCode::DimensionMismatch,
+          "all treatment arrays in friedman_test must have equal block length."
+        );
+      }
+      cols.push_back(std::move(col));
+    }
+    mat.resize(
+      static_cast<Eigen::Index>(cols[0].size()),
+      static_cast<Eigen::Index>(cols.size())
+    );
+    for(auto c = 0UZ; c < cols.size(); ++c)
+      for(auto r = 0UZ; r < cols[c].size(); ++r)
+        mat(static_cast<Eigen::Index>(r), static_cast<Eigen::Index>(c)) =
+          cols[c][r];
+  } else {
+    return make_error(
+      ErrorCode::InvalidArgumentType,
+      "friedman_test 'input' must be a matrix, dataframe, or array of arrays."
+    );
+  }
+
+  auto const n_blocks = static_cast<std::size_t>(mat.rows());
+  auto const k_treat = static_cast<std::size_t>(mat.cols());
+  if(n_blocks < 2UZ || k_treat < 2UZ) {
+    return make_error(
+      ErrorCode::DimensionMismatch,
+      "friedman_test requires at least 2 blocks (rows) and 2 treatments (cols)."
+    );
+  }
+
+  std::vector<double> col_rank_sums(k_treat, 0.0);
+  double total_tie_sum{0.0};
+  std::vector<double> row_vals(k_treat);
+
+  for(std::size_t i = 0UZ; i < n_blocks; ++i) {
+    for(std::size_t j = 0UZ; j < k_treat; ++j)
+      row_vals[j] =
+        mat(static_cast<Eigen::Index>(i), static_cast<Eigen::Index>(j));
+    auto const rk = compute_ranks_with_ties(row_vals);
+    total_tie_sum += rk.tie_sum_t3_minus_t;
+    for(std::size_t j = 0UZ; j < k_treat; ++j)
+      col_rank_sums[j] += rk.ranks[j];
+  }
+
+  double const n = static_cast<double>(n_blocks);
+  double const k = static_cast<double>(k_treat);
+  double const expected_r = (n * (k + 1.0)) * 0.5;
+  double ss_r{0.0};
+  for(double const r_j : col_rank_sums) {
+    double const d = r_j - expected_r;
+    ss_r += d * d;
+  }
+
+  double const q_raw = (12.0 / (n * k * (k + 1.0))) * ss_r;
+  double const tie_corr = 1.0 - (total_tie_sum / (n * k * ((k * k) - 1.0)));
+  double const q_stat = (tie_corr > 0.0) ? (q_raw / tie_corr) : 0.0;
+  double const df = k - 1.0;
+
+  chi_squared_distribution<double, NoThrowPolicy> dist(df);
+  errno = 0;
+  double const p_val = cdf(complement(dist, std::max(0.0, q_stat)));
+  errno = 0;
+
+  auto res = std::make_shared<Dict>();
+  res->set("q_stat", RuntimeValue{q_stat});
+  res->set("df", RuntimeValue{df});
+  res->set("p_value", RuntimeValue{p_val});
+  return RuntimeValue{std::move(res)};
+}
+
+[[nodiscard]] auto levene_test_fn(ArgsMap const& args)
+  -> Expected<RuntimeValue> {
+  auto const center_res = get_opt_typed<StringType>(args, "center", "median");
+  if(!center_res)
+    return std::unexpected(std::move(center_res.error()));
+  if(
+    *center_res != "median" && *center_res != "mean" &&
+    *center_res != "trimmed"
+  ) {
+    return make_error(
+      ErrorCode::InvalidArgumentValue,
+      "levene_test 'center' must be 'median', 'mean', or 'trimmed'."
+    );
+  }
+
+  auto groups_res = extract_group_samples(args, "levene_test");
+  if(!groups_res)
+    return std::unexpected(std::move(groups_res.error()));
+  auto const& group_samples = *groups_res;
+
+  auto total_n = 0UZ;
+  for(auto const& g : group_samples)
+    total_n += g.size();
+  if(total_n <= group_samples.size()) {
+    return make_error(
+      ErrorCode::DimensionMismatch,
+      "not enough total observations ({}) for {} groups in levene_test.",
+      total_n,
+      group_samples.size()
+    );
+  }
+
+  std::vector<std::vector<double>> z_groups;
+  z_groups.reserve(group_samples.size());
+  double grand_z_sum{0.0};
+
+  for(auto const& g : group_samples) {
+    double center_val{0.0};
+    if(*center_res == "mean") {
+      center_val =
+        std::accumulate(g.begin(), g.end(), 0.0) / static_cast<double>(g.size());
+    } else if(*center_res == "median") {
+      std::vector<double> sorted = g;
+      std::ranges::sort(sorted);
+      auto const m = sorted.size();
+      center_val =
+        (m % 2UZ == 1UZ)
+          ? sorted[m / 2UZ]
+          : (0.5 * (sorted[(m / 2UZ) - 1UZ] + sorted[m / 2UZ]));
+    } else {
+      std::vector<double> sorted = g;
+      std::ranges::sort(sorted);
+      auto const m = sorted.size();
+      auto const cut = static_cast<std::size_t>(std::floor(0.1 * static_cast<double>(m)));
+      auto const rem = m - (2UZ * cut);
+      center_val =
+        std::accumulate(
+          sorted.begin() + static_cast<std::ptrdiff_t>(cut),
+          sorted.end() - static_cast<std::ptrdiff_t>(cut),
+          0.0
+        ) /
+        static_cast<double>(rem);
+    }
+
+    std::vector<double> zg(g.size());
+    for(auto i = 0UZ; i < g.size(); ++i) {
+      zg[i] = std::abs(g[i] - center_val);
+      grand_z_sum += zg[i];
+    }
+    z_groups.push_back(std::move(zg));
+  }
+
+  double const grand_mean = grand_z_sum / static_cast<double>(total_n);
+  double ss_between{0.0};
+  double ss_within{0.0};
+  for(auto const& zg : z_groups) {
+    double const gn = static_cast<double>(zg.size());
+    double const gm = std::accumulate(zg.begin(), zg.end(), 0.0) / gn;
+    ss_between += gn * (gm - grand_mean) * (gm - grand_mean);
+    for(double const z : zg)
+      ss_within += (z - gm) * (z - gm);
+  }
+
+  double const df_between = static_cast<double>(z_groups.size() - 1UZ);
+  double const df_within = static_cast<double>(total_n - z_groups.size());
+  double const ms_between = ss_between / df_between;
+  double const ms_within = ss_within / df_within;
+  double const f_stat = (ms_within > 0.0) ? (ms_between / ms_within) : 0.0;
+
+  fisher_f_distribution<double, NoThrowPolicy> f_dist(df_between, df_within);
+  errno = 0;
+  double const p_val = cdf(complement(f_dist, f_stat));
+  errno = 0;
+
+  auto res = std::make_shared<Dict>();
+  res->set("f_stat", RuntimeValue{f_stat});
+  res->set("df_between", RuntimeValue{df_between});
+  res->set("df_within", RuntimeValue{df_within});
+  res->set("p_value", RuntimeValue{p_val});
+  res->set("homoscedastic", RuntimeValue{BooleanType{p_val >= 0.05}});
+  return RuntimeValue{std::move(res)};
+}
+
+[[nodiscard]] auto ks_test_fn(ArgsMap const& args) -> Expected<RuntimeValue> {
+  auto const x_arr_res = get_req_typed<ArrayType>(args, "input");
+  if(!x_arr_res)
+    return std::unexpected(std::move(x_arr_res.error()));
+
+  auto extract_clean =
+    [](ArrayType const& arr) -> Expected<std::vector<double>> {
+    std::vector<double> out;
+    for(auto const& v : arr->get_vec()) {
+      if(std::holds_alternative<NaType>(v))
+        continue;
+      if(auto const* n = std::get_if<NumericType>(&v))
+        out.push_back(*n);
+      else
+        return make_error(
+          ErrorCode::InvalidArgumentType, "ks_test array must be numeric."
+        );
+    }
+    return out;
+  };
+
+  auto x_res = extract_clean(**x_arr_res);
+  if(!x_res)
+    return std::unexpected(std::move(x_res.error()));
+  std::vector<double> x = std::move(*x_res);
+  if(x.size() < 2UZ) {
+    return make_error(
+      ErrorCode::DimensionMismatch,
+      "ks_test requires at least 2 valid observations."
+    );
+  }
+  std::ranges::sort(x);
+
+  // Two-sample Smirnov test if 'y' is provided
+  if(
+    auto const it = args.find("y");
+    it != args.end() && !std::holds_alternative<NaType>(it->second)
+  ) {
+    auto const* y_arr = std::get_if<ArrayType>(&it->second);
+    if(!y_arr) {
+      return make_error(
+        ErrorCode::InvalidArgumentType,
+        "argument 'y' in ks_test must be an array."
+      );
+    }
+    auto y_res = extract_clean(*y_arr);
+    if(!y_res)
+      return std::unexpected(std::move(y_res.error()));
+    std::vector<double> y = std::move(*y_res);
+    if(y.size() < 2UZ) {
+      return make_error(
+        ErrorCode::DimensionMismatch,
+        "two-sample ks_test requires at least 2 observations in 'y'."
+      );
+    }
+    std::ranges::sort(y);
+
+    double const n1 = static_cast<double>(x.size());
+    double const n2 = static_cast<double>(y.size());
+    double d_max{0.0};
+
+    for(double const v : x) {
+      double const f1 =
+        static_cast<double>(std::ranges::upper_bound(x, v) - x.begin()) / n1;
+      double const f2 =
+        static_cast<double>(std::ranges::upper_bound(y, v) - y.begin()) / n2;
+      d_max = std::max(d_max, std::abs(f1 - f2));
+    }
+    for(double const v : y) {
+      double const f1 =
+        static_cast<double>(std::ranges::upper_bound(x, v) - x.begin()) / n1;
+      double const f2 =
+        static_cast<double>(std::ranges::upper_bound(y, v) - y.begin()) / n2;
+      d_max = std::max(d_max, std::abs(f1 - f2));
+    }
+
+    double const n_eff = (n1 * n2) / (n1 + n2);
+    kolmogorov_smirnov_distribution<double, NoThrowPolicy> ks_dist(n_eff);
+    errno = 0;
+    double const p_val =
+      (d_max > 0.0) ? std::clamp(cdf(complement(ks_dist, d_max)), 0.0, 1.0)
+                    : 1.0;
+    errno = 0;
+
+    auto res = std::make_shared<Dict>();
+    res->set("d_stat", RuntimeValue{d_max});
+    res->set("p_value", RuntimeValue{p_val});
+    return RuntimeValue{std::move(res)};
+  }
+
+  // One-sample Kolmogorov-Smirnov test against Normal(mean, sd)
+  auto const mean_res = get_opt_typed<NumericType>(args, "mean", 0.0);
+  if(!mean_res)
+    return std::unexpected(std::move(mean_res.error()));
+  auto const sd_res = get_opt_typed<NumericType>(args, "sd", 1.0);
+  if(!sd_res)
+    return std::unexpected(std::move(sd_res.error()));
+  if(*sd_res <= 0.0) {
+    return make_error(
+      ErrorCode::InvalidArgumentValue, "ks_test 'sd' must be positive."
+    );
+  }
+
+  normal_distribution<double, NoThrowPolicy> norm_dist(*mean_res, *sd_res);
+  double const n = static_cast<double>(x.size());
+  double d_max{0.0};
+  errno = 0;
+  for(auto i = 0UZ; i < x.size(); ++i) {
+    double const fn_hi = static_cast<double>(i + 1UZ) / n;
+    double const fn_lo = static_cast<double>(i) / n;
+    double const f0 = cdf(norm_dist, x[i]);
+    d_max = std::max({d_max, std::abs(fn_hi - f0), std::abs(f0 - fn_lo)});
+  }
+  kolmogorov_smirnov_distribution<double, NoThrowPolicy> ks_dist(n);
+  double const p_val =
+    (d_max > 0.0) ? std::clamp(cdf(complement(ks_dist, d_max)), 0.0, 1.0) : 1.0;
+  errno = 0;
+
+  auto res = std::make_shared<Dict>();
+  res->set("d_stat", RuntimeValue{d_max});
+  res->set("p_value", RuntimeValue{p_val});
+  return RuntimeValue{std::move(res)};
+}
+
+[[nodiscard]] auto runs_test_fn(ArgsMap const& args) -> Expected<RuntimeValue> {
+  auto ext = get_numeric_array(args);
+  if(!ext)
+    return std::unexpected(std::move(ext.error()));
+  if(ext->poisoned_by_na || ext->values.size() < 4UZ) {
+    return make_error(
+      ErrorCode::DimensionMismatch,
+      "runs_test requires at least 4 valid numeric observations."
+    );
+  }
+
+  auto const& vec = ext->values;
+  double threshold{0.0};
+  if(
+    auto const it = args.find("threshold");
+    it != args.end() && !std::holds_alternative<NaType>(it->second)
+  ) {
+    auto const* tn = std::get_if<NumericType>(&it->second);
+    if(!tn) {
+      return make_error(
+        ErrorCode::InvalidArgumentType,
+        "runs_test 'threshold' must be numeric or NA."
+      );
+    }
+    threshold = *tn;
+  } else {
+    std::vector<double> sorted = vec;
+    std::ranges::sort(sorted);
+    auto const m = sorted.size();
+    threshold =
+      (m % 2UZ == 1UZ)
+        ? sorted[m / 2UZ]
+        : (0.5 * (sorted[(m / 2UZ) - 1UZ] + sorted[m / 2UZ]));
+  }
+
+  std::size_t n_above{0UZ};
+  std::size_t n_below{0UZ};
+  std::size_t runs{0UZ};
+  int last_sign{0};
+
+  for(double const v : vec) {
+    if(v == threshold)
+      continue;
+    int const sign = (v > threshold) ? 1 : -1;
+    if(sign > 0)
+      ++n_above;
+    else
+      ++n_below;
+    if(sign != last_sign) {
+      ++runs;
+      last_sign = sign;
+    }
+  }
+
+  if(n_above == 0UZ || n_below == 0UZ || (n_above + n_below) < 2UZ) {
+    return make_error(
+      ErrorCode::InvalidArgumentValue,
+      "runs_test requires observations both strictly above and below threshold."
+    );
+  }
+
+  double const na = static_cast<double>(n_above);
+  double const nb = static_cast<double>(n_below);
+  double const n = na + nb;
+  double const r = static_cast<double>(runs);
+  double const expected_r = 1.0 + ((2.0 * na * nb) / n);
+  double const var_r =
+    (2.0 * na * nb * ((2.0 * na * nb) - n)) / (n * n * (n - 1.0));
+  double const z_stat =
+    (var_r > 0.0) ? ((r - expected_r) / std::sqrt(var_r)) : 0.0;
+
+  normal_distribution<double, NoThrowPolicy> norm_dist(0.0, 1.0);
+  errno = 0;
+  double const p_val =
+    (var_r > 0.0) ? (2.0 * cdf(complement(norm_dist, std::abs(z_stat)))) : 1.0;
+  errno = 0;
+
+  auto res = std::make_shared<Dict>();
+  res->set("z_stat", RuntimeValue{z_stat});
+  res->set("p_value", RuntimeValue{std::min(1.0, p_val)});
+  res->set("runs", RuntimeValue{r});
+  res->set("expected_runs", RuntimeValue{expected_r});
+  res->set("n_above", RuntimeValue{na});
+  res->set("n_below", RuntimeValue{nb});
+  res->set("threshold", RuntimeValue{threshold});
+  res->set("is_random", RuntimeValue{BooleanType{p_val >= 0.05}});
+  return RuntimeValue{std::move(res)};
+}
+
+[[nodiscard]] auto ljung_box_fn(ArgsMap const& args) -> Expected<RuntimeValue> {
+  auto ext = get_numeric_array(args);
+  if(!ext)
+    return std::unexpected(std::move(ext.error()));
+  if(ext->poisoned_by_na || ext->values.size() < 3UZ) {
+    return make_error(
+      ErrorCode::DimensionMismatch,
+      "ljung_box requires at least 3 valid numeric observations."
+    );
+  }
+
+  auto const lags_res = get_opt_typed<NumericType>(args, "lags", -1.0);
+  if(!lags_res)
+    return std::unexpected(std::move(lags_res.error()));
+  auto const dof_res = get_opt_typed<NumericType>(args, "fit_dof", 0.0);
+  if(!dof_res)
+    return std::unexpected(std::move(dof_res.error()));
+
+  auto const& v = ext->values;
+  auto const n_sz = v.size();
+  double const n = static_cast<double>(n_sz);
+
+  std::size_t lags{1UZ};
+  if(*lags_res <= 0.0) {
+    lags = std::max(
+      1UZ, static_cast<std::size_t>(std::ceil(std::log(n)))
+    );
+  } else {
+    lags = static_cast<std::size_t>(*lags_res);
+  }
+
+  if(lags == 0UZ || lags >= n_sz) {
+    return make_error(
+      ErrorCode::InvalidArgumentValue,
+      "ljung_box 'lags' ({}) must be in [1, n-1 ({})].",
+      lags,
+      n_sz - 1UZ
+    );
+  }
+
+  double const fit_dof = *dof_res;
+  double const df = static_cast<double>(lags) - fit_dof;
+  if(df <= 0.0) {
+    return make_error(
+      ErrorCode::InvalidArgumentValue,
+      "ljung_box degrees of freedom (lags - fit_dof = {}) must be positive.",
+      df
+    );
+  }
+
+  double const mean = std::accumulate(v.begin(), v.end(), 0.0) / n;
+  std::vector<double> u(n_sz);
+  double c0{0.0};
+  for(auto i = 0UZ; i < n_sz; ++i) {
+    u[i] = v[i] - mean;
+    c0 += u[i] * u[i];
+  }
+  if(c0 <= 0.0) {
+    return make_error(
+      ErrorCode::InvalidArgumentValue,
+      "ljung_box requires non-zero series variance."
+    );
+  }
+
+  double q_sum{0.0};
+  for(std::size_t k = 1UZ; k <= lags; ++k) {
+    double ck{0.0};
+    for(std::size_t t = k; t < n_sz; ++t)
+      ck += u[t] * u[t - k];
+    double const rk = ck / c0;
+    q_sum += (rk * rk) / (n - static_cast<double>(k));
+  }
+  double const q_stat = n * (n + 2.0) * q_sum;
+
+  chi_squared_distribution<double, NoThrowPolicy> dist(df);
+  errno = 0;
+  double const p_val = cdf(complement(dist, std::max(0.0, q_stat)));
+  errno = 0;
+
+  auto res = std::make_shared<Dict>();
+  res->set("q_stat", RuntimeValue{q_stat});
+  res->set("df", RuntimeValue{df});
+  res->set("lags", RuntimeValue{static_cast<double>(lags)});
+  res->set("p_value", RuntimeValue{p_val});
+  return RuntimeValue{std::move(res)};
 }
 } // namespace state::builtins::stats
