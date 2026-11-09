@@ -1945,4 +1945,104 @@ export namespace state::builtins::utils {
   return RuntimeValue{std::move(out_df)};
 }
 
+[[nodiscard]] auto one_hot_fn(ArgsMap const& args) -> Expected<RuntimeValue> {
+  auto const df_raw_res = get_req_typed<DataFrameType>(args, "input");
+  if(!df_raw_res)
+    return std::unexpected(std::move(df_raw_res.error()));
+  auto const cols_arg = get_req_arg(args, "cols");
+  if(!cols_arg)
+    return std::unexpected(std::move(cols_arg.error()));
+  auto const drop_first_res =
+    get_opt_typed<BooleanType>(args, "drop_first", true);
+  if(!drop_first_res)
+    return std::unexpected(std::move(drop_first_res.error()));
+
+  auto col_df_res = ensure_collected(**df_raw_res);
+  if(!col_df_res)
+    return std::unexpected(std::move(col_df_res.error()));
+  auto const& df = *col_df_res;
+
+  std::unordered_set<std::string> target_cols;
+  if(auto const* s = std::get_if<StringType>(*cols_arg)) {
+    if(!df->has_column(*s)) {
+      return make_error(
+        ErrorCode::ColumnNotFound,
+        "column '{}' not found in dataframe for one_hot.",
+        *s
+      );
+    }
+    target_cols.insert(*s);
+  } else if(auto const* arr = std::get_if<ArrayType>(*cols_arg)) {
+    for(auto const& item : (*arr)->get_vec()) {
+      auto const* col_s = std::get_if<StringType>(&item);
+      if(!col_s) {
+        return make_error(
+          ErrorCode::InvalidArgumentType,
+          "one_hot 'cols' array must contain column name strings."
+        );
+      }
+      if(!df->has_column(*col_s)) {
+        return make_error(
+          ErrorCode::ColumnNotFound,
+          "column '{}' not found in dataframe for one_hot.",
+          *col_s
+        );
+      }
+      target_cols.insert(*col_s);
+    }
+  } else {
+    return make_error(
+      ErrorCode::InvalidArgumentType,
+      "one_hot 'cols' must be a column name string or array of strings."
+    );
+  }
+
+  auto out_df = std::make_shared<DataFrame>();
+  bool const drop_first = *drop_first_res;
+
+  for(auto const& cn : df->get_col_names()) {
+    auto const span = df->get_column(cn).value();
+    if(!target_cols.contains(cn)) {
+      std::vector<RuntimeValue> copied(span.begin(), span.end());
+      if(auto add_res = out_df->add_column(cn, std::move(copied)); !add_res)
+        return std::unexpected(std::move(add_res.error()));
+      continue;
+    }
+
+    std::vector<std::string> categories;
+    std::unordered_set<std::string> seen;
+    for(auto const& v : span) {
+      if(std::holds_alternative<NaType>(v))
+        continue;
+      std::string key = to_string(v);
+      if(seen.insert(key).second)
+        categories.push_back(std::move(key));
+    }
+    std::ranges::sort(categories);
+
+    std::size_t const start_idx =
+      (drop_first && categories.size() > 1UZ) ? 1UZ : 0UZ;
+    for(std::size_t k = start_idx; k < categories.size(); ++k) {
+      std::string const& cat = categories[k];
+      std::string const dummy_col_name = std::format("{}_{}", cn, cat);
+      std::vector<RuntimeValue> dummy_col(span.size());
+      for(std::size_t r = 0UZ; r < span.size(); ++r) {
+        if(std::holds_alternative<NaType>(span[r])) {
+          dummy_col[r] = RuntimeValue{NaType{}};
+        } else {
+          dummy_col[r] =
+            RuntimeValue{to_string(span[r]) == cat ? 1.0 : 0.0};
+        }
+      }
+      if(
+        auto add_res = out_df->add_column(dummy_col_name, std::move(dummy_col));
+        !add_res
+      )
+        return std::unexpected(std::move(add_res.error()));
+    }
+  }
+
+  return RuntimeValue{std::move(out_df)};
+}
+
 } // namespace state::builtins::utils

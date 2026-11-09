@@ -43,15 +43,15 @@ enum class BuiltinFunctions : std::uint16_t {
   DropNa, Mean, Median, Var, Sd, Min, Max, Sum,
   Quantile, Iqr, Skewness, Kurtosis, ZScore,
   Cov, Cor, CorTest, TTest, ChiSqTest, Anova, NormalityTest, WilcoxTest, KruskalTest, FriedmanTest, LeveneTest, KsTest, RunsTest, LjungBox,
-  Mse, Rmse, Mae, R2Score,
+  Mse, Rmse, Mae, R2Score, ConfusionMatrix, Accuracy, Precision, Recall, F1Score,
 
   // builtins/linalg.cppm
-  Transpose, Inverse, Trace, Matmul, Solve, Eigen, Svd, Lm, Predict, NRow, NCol, Submatrix,
+  Transpose, Inverse, Trace, Matmul, Solve, Eigen, Svd, Lm, Glm, Ridge, Vif, Pca, KMeans, Predict, NRow, NCol, Submatrix,
 
   // builtins/utils.cppm
   Copy, Get, Set, Len, TypeOf, Seq, ForEach, Map, Filter, Collect, Select,
   Head, Tail, Slice, ColNames, Describe, FillNa, Mutate, Rename, DropCols,
-  Sort, Unique, ValueCounts, Agg, Join, BindRows, BindCols,
+  Sort, Unique, ValueCounts, Agg, Join, BindRows, BindCols, OneHot,
 
   // builtins/io.cppm
   ReadCsv, WriteCsv,
@@ -96,15 +96,15 @@ constexpr auto builtin_func_kws = std::to_array<std::string_view>({
   "drop_na", "mean", "median", "var", "sd", "min", "max", "sum",
   "quantile", "iqr", "skewness", "kurtosis", "zscore",
   "cov", "cor", "cor_test", "t_test", "chisq_test", "anova", "normality_test", "wilcox_test", "kruskal_test", "friedman_test", "levene_test", "ks_test", "runs_test", "ljung_box",
-  "mse", "rmse", "mae", "r2_score",
+  "mse", "rmse", "mae", "r2_score", "confusion_matrix", "accuracy", "precision", "recall", "f1_score",
 
   // builtins/linalg.cppm
-  "transpose", "inverse", "trace", "matmul", "solve", "eigen", "svd", "lm", "predict", "nrow", "ncol", "submatrix",
+  "transpose", "inverse", "trace", "matmul", "solve", "eigen", "svd", "lm", "glm", "ridge", "vif", "pca", "kmeans", "predict", "nrow", "ncol", "submatrix",
 
   // builtins/utils.cppm
   "copy", "get", "set", "len", "type_of", "seq", "for_each", "map", "filter", "collect", "select",
   "head", "tail", "slice", "colnames", "describe", "fill_na", "mutate", "rename", "drop_cols",
-  "sort", "unique", "value_counts", "agg", "join", "bind_rows", "bind_cols",
+  "sort", "unique", "value_counts", "agg", "join", "bind_rows", "bind_cols", "one_hot",
 
   // builtins/io.cppm
   "read_csv", "write_csv",

@@ -495,7 +495,7 @@ auto main([[maybe_unused]] int argc, [[maybe_unused]] char* argv[]) -> int {
 
 
       let LnMinusOne = ln(-1.0);
-      print("LnMinusOne: %\n is_na(LnMinusOne): %", formats=array(LnMinusOne, is_na(LnMinusOne)));
+      print("LnMinusOne: %\nis_na(LnMinusOne): %", formats=array(LnMinusOne, is_na(LnMinusOne)));
       return model;
     };
 
@@ -886,6 +886,163 @@ auto main([[maybe_unused]] int argc, [[maybe_unused]] char* argv[]) -> int {
       };
     )";
     run(nonparam_and_assumptions_test);
+  }
+
+  {
+    std::string_view modeling_suite_code = R"(
+      state RunModelingSuite(start: bool) @ dict {
+        # 1. Binary Logistic Regression (glm binomial via IRLS)
+        let x_vec: array = array(
+          1.0, 2.0, 1.5, 3.0, 2.5, 4.0, 5.0, 3.5, 6.0, 5.5,
+          0.5, 1.0, 2.0, 1.5, 3.0, 2.5, 4.0, 3.5, 4.5, 5.0
+        );
+        let X_log: matrix = matrix(input = x_vec, rows = 10.0, cols = 2.0);
+        let y_log: array = array(0.0, 0.0, 1.0, 0.0, 1.0, 0.0, 1.0, 0.0, 1.0, 1.0);
+
+        let logit: dict = glm(x = X_log, y = y_log, family = "binomial", intercept = true);
+        let b_log: matrix = get(logit, keys = "coefficients");
+        let se_log: matrix = get(logit, keys = "standard_errors");
+        let z_log: matrix = get(logit, keys = "z_stats");
+        let p_log: matrix = get(logit, keys = "p_values");
+        print("glm(binomial) beta -> b0: %, b1: %, b2: %",
+          formats = array(
+            get(b_log, r = 0.0, c = 0.0),
+            get(b_log, r = 1.0, c = 0.0),
+            get(b_log, r = 2.0, c = 0.0)
+          )
+        );
+        print("glm(binomial) SE   -> se0: %, se1: %, se2: %",
+          formats = array(
+            get(se_log, r = 0.0, c = 0.0),
+            get(se_log, r = 1.0, c = 0.0),
+            get(se_log, r = 2.0, c = 0.0)
+          )
+        );
+        print("glm(binomial) z/p  -> z1: %, p1: %, z2: %, p2: %",
+          formats = array(
+            get(z_log, r = 1.0, c = 0.0),
+            get(p_log, r = 1.0, c = 0.0),
+            get(z_log, r = 2.0, c = 0.0),
+            get(p_log, r = 2.0, c = 0.0)
+          )
+        );
+        print("glm(binomial) fit  -> null_dev: %, res_dev: %, R2_McF: %, AIC: %, BIC: %",
+          formats = array(
+            get(logit, keys = "null_deviance"),
+            get(logit, keys = "residual_deviance"),
+            get(logit, keys = "pseudo_r_squared"),
+            get(logit, keys = "aic"),
+            get(logit, keys = "bic")
+          )
+        );
+
+        let pred_prob: matrix = predict(model = logit, x = X_log, type = "response");
+        let pred_cls: matrix  = predict(model = logit, x = X_log, type = "class", threshold = 0.5);
+        let cm: dict = confusion_matrix(actual = y_log, predicted = pred_prob, threshold = 0.5);
+        print("classification     -> TP: %, TN: %, FP: %, FN: %, acc: %, prec: %, rec: %, f1: %",
+          formats = array(
+            get(cm, keys = "tp"),
+            get(cm, keys = "tn"),
+            get(cm, keys = "fp"),
+            get(cm, keys = "fn"),
+            accuracy(actual = y_log, predicted = pred_cls),
+            precision(actual = y_log, predicted = pred_cls),
+            recall(actual = y_log, predicted = pred_cls),
+            f1_score(actual = y_log, predicted = pred_cls)
+          )
+        );
+
+        # 2. VIF (Multicollinearity) & Ridge Regression
+        let xr_vec: array = array(
+          1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0,
+          2.1, 3.9, 6.2, 8.0, 9.9, 12.1, 14.0, 15.8
+        );
+        let X_reg: matrix = matrix(input = xr_vec, rows = 8.0, cols = 2.0);
+        let y_reg: array = array(3.5, 6.2, 9.1, 11.8, 15.0, 17.9, 21.1, 23.8);
+
+        let vif_res: dict = vif(input = X_reg);
+        let vif_arr: array = get(vif_res, keys = "vif");
+        print("vif(X_reg)         -> VIF1: %, VIF2: %, collin: %",
+          formats = array(
+            get(vif_arr, indices = 0.0),
+            get(vif_arr, indices = 1.0),
+            get(vif_res, keys = "has_multicollinearity")
+          )
+        );
+
+        let rdg: dict = ridge(x = X_reg, y = y_reg, lambda = 0.5, intercept = true);
+        let b_rdg: matrix = get(rdg, keys = "coefficients");
+        print("ridge(lambda=0.5)  -> b0: %, b1: %, b2: %, R2: %, eff_df: %",
+          formats = array(
+            get(b_rdg, r = 0.0, c = 0.0),
+            get(b_rdg, r = 1.0, c = 0.0),
+            get(b_rdg, r = 2.0, c = 0.0),
+            get(rdg, keys = "r_squared"),
+            get(rdg, keys = "effective_df")
+          )
+        );
+
+        # 3. PCA (Principal Component Analysis)
+        let pca_vec: array = array(
+          1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0,
+          2.1, 3.9, 6.2, 8.0, 9.9, 12.1, 14.0, 15.8,
+          3.5, 6.2, 9.1, 11.8, 15.0, 17.9, 21.1, 23.8
+        );
+        let M_pca: matrix = matrix(input = pca_vec, rows = 8.0, cols = 3.0);
+        let pca_res: dict = pca(input = M_pca, scale = true, center = true);
+        let sdev: array = get(pca_res, keys = "sdev");
+        let evr: array  = get(pca_res, keys = "explained_variance_ratio");
+        print("pca(3 cols)        -> sdev: [%, %, %], var_ratio: [%, %, %]",
+          formats = array(
+            get(sdev, indices = 0.0),
+            get(sdev, indices = 1.0),
+            get(sdev, indices = 2.0),
+            get(evr, indices = 0.0),
+            get(evr, indices = 1.0),
+            get(evr, indices = 2.0)
+          )
+        );
+
+        # 4. K-Means Clustering
+        let km_vec: array = array(
+          1.0, 1.4, 0.9, 5.0, 5.4, 4.9, 9.0, 9.4, 8.9,
+          1.2, 0.8, 1.0, 5.2, 4.8, 5.0, 9.2, 8.8, 9.0
+        );
+        let M_km: matrix = matrix(input = km_vec, rows = 9.0, cols = 2.0);
+        let km_res: dict = kmeans(input = M_km, k = 3.0);
+        let c_mat: matrix = get(km_res, keys = "centroids");
+        print("kmeans(k=3)        -> C0: (%, %), C1: (%, %), C2: (%, %), WCSS: %, BCSS: %, TSS: %",
+          formats = array(
+            get(c_mat, r = 0.0, c = 0.0),
+            get(c_mat, r = 0.0, c = 1.0),
+            get(c_mat, r = 1.0, c = 0.0),
+            get(c_mat, r = 1.0, c = 1.0),
+            get(c_mat, r = 2.0, c = 0.0),
+            get(c_mat, r = 2.0, c = 1.0),
+            get(km_res, keys = "tot_withinss"),
+            get(km_res, keys = "betweenss"),
+            get(km_res, keys = "totss")
+          )
+        );
+
+        # 5. One-Hot Encoding on DataFrame
+        let raw_df: dataframe = read_csv(file = "synthetic_data.csv");
+        let sub_df: dataframe = mutate(
+          input = select(input = head(raw_df, n = 6.0), cols = "TV_Budget"),
+          col   = "Tier",
+          value = array("High", "Low", "Low", "Medium", "High", "Medium")
+        );
+        let oh_df: dataframe  = one_hot(input = sub_df, cols = "Tier", drop_first = true);
+        print("one_hot(Tier) cols -> %", formats = array(colnames(oh_df)));
+
+        return dict(ok = true);
+      };
+
+      pipeline ModelingSuite {
+        true -> RunModelingSuite -> Return;
+      };
+    )";
+    run(modeling_suite_code);
   }
   return 0;
 }

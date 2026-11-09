@@ -1128,6 +1128,56 @@ class Registry {
       {{"actual", TF::Matrix | TF::Array},
        {"predicted", TF::Matrix | TF::Array}}
     );
+    // confusion_matrix(actual: matrix|array, predicted: matrix|array,
+    // threshold: numeric = 0.5) @ dict
+    register_fn(
+      builtin_kws(ConfusionMatrix),
+      stats::confusion_matrix_fn,
+      TF::Dict,
+      {{"actual", TF::Matrix | TF::Array},
+       {"predicted", TF::Matrix | TF::Array},
+       {"threshold", TF::Numeric, true}}
+    );
+    // accuracy(actual: matrix|array, predicted: matrix|array, threshold:
+    // numeric = 0.5) @ numeric
+    register_fn(
+      builtin_kws(Accuracy),
+      stats::accuracy_fn,
+      TF::Numeric,
+      {{"actual", TF::Matrix | TF::Array},
+       {"predicted", TF::Matrix | TF::Array},
+       {"threshold", TF::Numeric, true}}
+    );
+    // precision(actual: matrix|array, predicted: matrix|array, threshold:
+    // numeric = 0.5) @ numeric
+    register_fn(
+      builtin_kws(Precision),
+      stats::precision_fn,
+      TF::Numeric,
+      {{"actual", TF::Matrix | TF::Array},
+       {"predicted", TF::Matrix | TF::Array},
+       {"threshold", TF::Numeric, true}}
+    );
+    // recall(actual: matrix|array, predicted: matrix|array, threshold: numeric
+    // = 0.5) @ numeric
+    register_fn(
+      builtin_kws(Recall),
+      stats::recall_fn,
+      TF::Numeric,
+      {{"actual", TF::Matrix | TF::Array},
+       {"predicted", TF::Matrix | TF::Array},
+       {"threshold", TF::Numeric, true}}
+    );
+    // f1_score(actual: matrix|array, predicted: matrix|array, threshold:
+    // numeric = 0.5) @ numeric
+    register_fn(
+      builtin_kws(F1Score),
+      stats::f1_score_fn,
+      TF::Numeric,
+      {{"actual", TF::Matrix | TF::Array},
+       {"predicted", TF::Matrix | TF::Array},
+       {"threshold", TF::Numeric, true}}
+    );
     // r2_score(actual: matrix|array, predicted: matrix|array) @ numeric
     register_fn(
       builtin_kws(R2Score),
@@ -1187,6 +1237,60 @@ class Registry {
       linalg::lm_fn,
       TF::Dict,
       {{"x", TF::Matrix}, {"y", TF::Matrix}, {"intercept", TF::Bool, true}}
+    );
+    // glm(x: matrix|dataframe, y: matrix|array, family: string = "binomial",
+    // intercept: bool = true, max_iter: numeric = 100.0, tol: numeric = 1e-8) @
+    // dict
+    register_fn(
+      builtin_kws(Glm),
+      linalg::glm_fn,
+      TF::Dict,
+      {{"x", TF::Matrix | TF::Dataframe},
+       {"y", TF::Matrix | TF::Array},
+       {"family", TF::String, true},
+       {"intercept", TF::Bool, true},
+       {"max_iter", TF::Numeric, true},
+       {"tol", TF::Numeric, true}}
+    );
+    // ridge(x: matrix|dataframe, y: matrix|array, lambda: numeric = 1.0,
+    // intercept: bool = true) @ dict
+    register_fn(
+      builtin_kws(Ridge),
+      linalg::ridge_fn,
+      TF::Dict,
+      {{"x", TF::Matrix | TF::Dataframe},
+       {"y", TF::Matrix | TF::Array},
+       {"lambda", TF::Numeric, true},
+       {"intercept", TF::Bool, true}}
+    );
+    // vif(input: matrix|dataframe) @ dict
+    register_fn(
+      builtin_kws(Vif),
+      linalg::vif_fn,
+      TF::Dict,
+      {{"input", TF::Matrix | TF::Dataframe}}
+    );
+    // pca(input: matrix|dataframe, scale: bool = true, center: bool = true,
+    // n_components: numeric = -1.0) @ dict
+    register_fn(
+      builtin_kws(Pca),
+      linalg::pca_fn,
+      TF::Dict,
+      {{"input", TF::Matrix | TF::Dataframe},
+       {"scale", TF::Bool, true},
+       {"center", TF::Bool, true},
+       {"n_components", TF::Numeric, true}}
+    );
+    // kmeans(input: matrix|dataframe, k: numeric, max_iter: numeric = 100.0,
+    // tol: numeric = 1e-6) @ dict
+    register_fn(
+      builtin_kws(KMeans),
+      linalg::kmeans_fn,
+      TF::Dict,
+      {{"input", TF::Matrix | TF::Dataframe},
+       {"k", TF::Numeric},
+       {"max_iter", TF::Numeric, true},
+       {"tol", TF::Numeric, true}}
     );
     // predict(model: dict, x: matrix, type: string = "response", threshold:
     // numeric = 0.5) @ matrix
@@ -1426,6 +1530,17 @@ class Registry {
       utils::bind_cols_fn,
       TF::Dataframe,
       {{"left", TF::Dataframe}, {"right", TF::Dataframe}}
+    );
+
+    // one_hot(input: dataframe, cols: string|array, drop_first: bool = true) @
+    // dataframe
+    register_fn(
+      builtin_kws(OneHot),
+      utils::one_hot_fn,
+      TF::Dataframe,
+      {{"input", TF::Dataframe},
+       {"cols", TF::String | TF::Array},
+       {"drop_first", TF::Bool, true}}
     );
 
     // read_csv(file: string) @ dataframe

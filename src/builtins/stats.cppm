@@ -3940,10 +3940,10 @@ export namespace state::builtins::stats {
     );
   }
 
-  double const na = static_cast<double>(n_above);
-  double const nb = static_cast<double>(n_below);
+  auto const na = static_cast<double>(n_above);
+  auto const nb = static_cast<double>(n_below);
   double const n = na + nb;
-  double const r = static_cast<double>(runs);
+  auto const r = static_cast<double>(runs);
   double const expected_r = 1.0 + ((2.0 * na * nb) / n);
   double const var_r =
     (2.0 * na * nb * ((2.0 * na * nb) - n)) / (n * n * (n - 1.0));
@@ -3988,7 +3988,7 @@ export namespace state::builtins::stats {
 
   auto const& v = ext->values;
   auto const n_sz = v.size();
-  double const n = static_cast<double>(n_sz);
+  auto const n = static_cast<double>(n_sz);
 
   std::size_t lags{1UZ};
   if(*lags_res <= 0.0) {
@@ -4053,5 +4053,86 @@ export namespace state::builtins::stats {
   res->set("lags", RuntimeValue{static_cast<double>(lags)});
   res->set("p_value", RuntimeValue{p_val});
   return RuntimeValue{std::move(res)};
+}
+
+[[nodiscard]] auto confusion_matrix_fn(ArgsMap const& args)
+  -> Expected<RuntimeValue> {
+  auto pairs = extract_metric_pairs(args);
+  if(!pairs)
+    return std::unexpected(std::move(pairs.error()));
+  auto const thresh_res = get_opt_typed<NumericType>(args, "threshold", 0.5);
+  if(!thresh_res)
+    return std::unexpected(std::move(thresh_res.error()));
+
+  auto const& [y_true, y_pred] = *pairs;
+  double const threshold = *thresh_res;
+
+  double tp{0.0};
+  double tn{0.0};
+  double fp{0.0};
+  double fn{0.0};
+  for(auto i = 0UZ; i < y_true.size(); ++i) {
+    bool const act = y_true[i] >= 0.5;
+    bool const prd = y_pred[i] >= threshold;
+    if(act && prd)
+      tp += 1.0;
+    else if(!act && !prd)
+      tn += 1.0;
+    else if(!act && prd)
+      fp += 1.0;
+    else
+      fn += 1.0;
+  }
+
+  double const total = tp + tn + fp + fn;
+  double const acc = (total > 0.0) ? ((tp + tn) / total) : 0.0;
+  double const prec = ((tp + fp) > 0.0) ? (tp / (tp + fp)) : 0.0;
+  double const rec = ((tp + fn) > 0.0) ? (tp / (tp + fn)) : 0.0;
+  double const spec = ((tn + fp) > 0.0) ? (tn / (tn + fp)) : 0.0;
+  double const f1 =
+    ((prec + rec) > 0.0) ? ((2.0 * prec * rec) / (prec + rec)) : 0.0;
+
+  auto cm = std::make_shared<Eigen::MatrixXd>(2, 2);
+  (*cm)(0, 0) = tn;
+  (*cm)(0, 1) = fp;
+  (*cm)(1, 0) = fn;
+  (*cm)(1, 1) = tp;
+
+  auto res = std::make_shared<Dict>();
+  res->set("matrix", RuntimeValue{std::move(cm)});
+  res->set("tp", RuntimeValue{tp});
+  res->set("tn", RuntimeValue{tn});
+  res->set("fp", RuntimeValue{fp});
+  res->set("fn", RuntimeValue{fn});
+  res->set("accuracy", RuntimeValue{acc});
+  res->set("precision", RuntimeValue{prec});
+  res->set("recall", RuntimeValue{rec});
+  res->set("specificity", RuntimeValue{spec});
+  res->set("f1_score", RuntimeValue{f1});
+  return RuntimeValue{std::move(res)};
+}
+
+[[nodiscard]] auto accuracy_fn(ArgsMap const& args) -> Expected<RuntimeValue> {
+  return confusion_matrix_fn(args).transform([](RuntimeValue const& v) {
+    return std::get<DictType>(v)->get("accuracy");
+  });
+}
+
+[[nodiscard]] auto precision_fn(ArgsMap const& args) -> Expected<RuntimeValue> {
+  return confusion_matrix_fn(args).transform([](RuntimeValue const& v) {
+    return std::get<DictType>(v)->get("precision");
+  });
+}
+
+[[nodiscard]] auto recall_fn(ArgsMap const& args) -> Expected<RuntimeValue> {
+  return confusion_matrix_fn(args).transform([](RuntimeValue const& v) {
+    return std::get<DictType>(v)->get("recall");
+  });
+}
+
+[[nodiscard]] auto f1_score_fn(ArgsMap const& args) -> Expected<RuntimeValue> {
+  return confusion_matrix_fn(args).transform([](RuntimeValue const& v) {
+    return std::get<DictType>(v)->get("f1_score");
+  });
 }
 } // namespace state::builtins::stats
