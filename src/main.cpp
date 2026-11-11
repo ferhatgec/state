@@ -952,7 +952,7 @@ auto main([[maybe_unused]] int argc, [[maybe_unused]] char* argv[]) -> int {
           )
         );
 
-        # 2. VIF (Multicollinearity) & Ridge Regression
+        # 2. VIF & Ridge Regression
         let xr_vec: array = array(
           1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0,
           2.1, 3.9, 6.2, 8.0, 9.9, 12.1, 14.0, 15.8
@@ -982,7 +982,7 @@ auto main([[maybe_unused]] int argc, [[maybe_unused]] char* argv[]) -> int {
           )
         );
 
-        # 3. PCA (Principal Component Analysis)
+        # 3. PCA
         let pca_vec: array = array(
           1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0,
           2.1, 3.9, 6.2, 8.0, 9.9, 12.1, 14.0, 15.8,
@@ -1043,6 +1043,97 @@ auto main([[maybe_unused]] int argc, [[maybe_unused]] char* argv[]) -> int {
       };
     )";
     run(modeling_suite_code);
+  }
+  {
+    std::string_view reporting_and_plotting_code = R"(
+      state RunReportingAndPlotting(dummy: bool) @ dict {
+        # 1. OLS Model Summary + Confidence Intervals + Durbin-Watson
+        let x_ols_vec: array = array(
+          10.0, 20.0, 30.0, 40.0, 50.0, 60.0, 70.0, 80.0, 90.0, 100.0,
+           5.0, 12.0,  8.0, 18.0, 15.0, 25.0, 22.0, 30.0, 28.0,  35.0
+        );
+        let X_ols: matrix = matrix(input = x_ols_vec, rows = 10.0, cols = 2.0);
+        let y_ols_vec: array = array(28.5, 51.2, 63.8, 92.1, 108.4, 136.0, 151.7, 178.9, 194.2, 221.5);
+        let Y_ols: matrix = matrix(input = y_ols_vec, rows = 10.0, cols = 1.0);
+
+        let ols_mod: dict = lm(x = X_ols, y = Y_ols, intercept = true);
+        let ols_sum: dict = summary(input = ols_mod, labels = array("TV_Spend", "Radio_Spend"));
+        let ci_lo: matrix = get(ols_sum, keys = "conf_low");
+        let ci_hi: matrix = get(ols_sum, keys = "conf_high");
+        let dw_stat: numeric = durbin_watson(input = ols_mod);
+        print("OLS Summary Check  -> RSE: %, DW: %, B1 CI: [%, %], B2 CI: [%, %]",
+          formats = array(
+            get(ols_sum, keys = "residual_se"),
+            dw_stat,
+            get(ci_lo, r = 1.0, c = 0.0),
+            get(ci_hi, r = 1.0, c = 0.0),
+            get(ci_lo, r = 2.0, c = 0.0),
+            get(ci_hi, r = 2.0, c = 0.0)
+          )
+        );
+
+        # 2. Logistic Regression Summary + ROC Curve + AUC
+        let x_log_vec: array = array(1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0, 9.0, 10.0);
+        let X_log: matrix = matrix(input = x_log_vec, rows = 10.0, cols = 1.0);
+        let y_log: array  = array(0.0, 0.0, 0.0, 1.0, 0.0, 1.0, 1.0, 1.0, 1.0, 1.0);
+        let logit_mod: dict = glm(x = X_log, y = y_log, family = "binomial", intercept = true);
+        let logit_sum: dict = summary(input = logit_mod, labels = array("Dosage"));
+        let log_ci_lo: matrix = get(logit_sum, keys = "conf_low");
+        let log_ci_hi: matrix = get(logit_sum, keys = "conf_high");
+
+        let pred_prob: matrix = predict(model = logit_mod, x = X_log, type = "response");
+        let auc_val: numeric  = roc_auc(actual = y_log, predicted = pred_prob);
+        let roc_info: dict    = plot_roc(
+          actual    = y_log,
+          predicted = pred_prob,
+          title     = "Logistic Regression ROC Curve",
+          file      = "roc_curve.svg"
+        );
+        print("ROC & GLM Check    -> AUC: %, OptThr: %, YoudenJ: %, B1 CI: [%, %]",
+          formats = array(
+            auc_val,
+            get(roc_info, keys = "optimal_threshold"),
+            get(roc_info, keys = "youden_j"),
+            get(log_ci_lo, r = 1.0, c = 0.0),
+            get(log_ci_hi, r = 1.0, c = 0.0)
+          )
+        );
+
+        # 3. Multi-Group Box Plot (TUI + SVG)
+        let grp_ctrl: array = array(12.1, 14.5, 13.8, 15.2, 11.9, 14.0, 13.4, 24.5);
+        let grp_trtA: array = array(18.2, 20.1, 19.5, 21.8, 17.9, 20.4, 19.0, 22.1);
+        let grp_trtB: array = array(24.0, 26.5, 25.1, 28.3, 23.4, 27.0, 25.8, 29.1);
+        plot_box(
+          input  = array(grp_ctrl, grp_trtA, grp_trtB),
+          labels = array("Control", "Treatment A", "Treatment B"),
+          title  = "Clinical Trial Response by Group",
+          file   = "grouped_box.svg"
+        );
+
+        # 4. PCA & K-Means Summary Tables
+        let pca_vec: array = array(
+          1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0,
+          2.1, 3.9, 6.2, 8.0, 9.9, 12.1, 14.0, 15.8,
+          3.5, 6.2, 9.1, 11.8, 15.0, 17.9, 21.1, 23.8
+        );
+        let M_pca: matrix = matrix(input = pca_vec, rows = 8.0, cols = 3.0);
+        summary(input = pca(input = M_pca, scale = true, center = true));
+
+        let km_vec: array = array(
+          1.0, 1.4, 0.9, 5.0, 5.4, 4.9, 9.0, 9.4, 8.9,
+          1.2, 0.8, 1.0, 5.2, 4.8, 5.0, 9.2, 8.8, 9.0
+        );
+        let M_km: matrix = matrix(input = km_vec, rows = 9.0, cols = 2.0);
+        summary(input = kmeans(input = M_km, k = 3.0));
+
+        return dict(ok = true);
+      };
+
+      pipeline ReportingAndPlottingSuite {
+        true -> RunReportingAndPlotting -> Return;
+      };
+    )";
+    run(reporting_and_plotting_code);
   }
   return 0;
 }

@@ -1098,12 +1098,6 @@ class Registry {
        {"fit_dof", TF::Numeric, true},
        {"na_rm", TF::Bool, true}}
     );
-    if(false) register_fn(
-      "",
-      stats::normality_test_fn,
-      TF::Dict,
-      {{"input", TF::Array}, {"na_rm", TF::Bool, true}}
-    );
     // mse(actual: matrix|array, predicted: matrix|array) @ numeric
     register_fn(
       builtin_kws(Mse),
@@ -1185,6 +1179,21 @@ class Registry {
       TF::Numeric,
       {{"actual", TF::Matrix | TF::Array},
        {"predicted", TF::Matrix | TF::Array}}
+    );
+    // roc_auc(actual: matrix|array, predicted: matrix|array) @ numeric
+    register_fn(
+      builtin_kws(RocAuc),
+      stats::roc_auc_fn,
+      TF::Numeric,
+      {{"actual", TF::Matrix | TF::Array},
+       {"predicted", TF::Matrix | TF::Array}}
+    );
+    // durbin_watson(input: dict|matrix|array) @ numeric
+    register_fn(
+      builtin_kws(DurbinWatson),
+      stats::durbin_watson_fn,
+      TF::Numeric,
+      {{"input", TF::Dict | TF::Matrix | TF::Array}}
     );
 
     // matrix(input: array|dataframe) @ matrix
@@ -1302,6 +1311,17 @@ class Registry {
        {"x", TF::Matrix},
        {"type", TF::String, true},
        {"threshold", TF::Numeric, true}}
+    );
+    // summary(input: dict, labels: array = na, conf_level: numeric = 0.95,
+    // show: bool = true) @ dict
+    register_fn(
+      builtin_kws(Summary),
+      linalg::summary_fn,
+      TF::Dict,
+      {{"input", TF::Dict},
+       {"labels", TF::Array | TF::Na, true},
+       {"conf_level", TF::Numeric, true},
+       {"show", TF::Bool, true}}
     );
     // nrow(input: matrix|dataframe) @ numeric
     register_fn(
@@ -1622,13 +1642,16 @@ class Registry {
        {"show", TF::Bool, true},
        {"color", TF::Bool, true}}
     );
-    // plot_box(input: array|matrix, title: string = "Box Plot", file: string =
-    // "", show: bool = true, color: bool = true) @ bool
+    // plot_box(input: array|matrix, groups: array = na, labels: array = na,
+    // title: string = "Box Plot", file: string = "", show: bool = true, color:
+    // bool = true) @ bool
     register_fn(
       builtin_kws(PlotBox),
       plot::plot_box_fn,
       TF::Bool,
       {{"input", TF::Array | TF::Matrix},
+       {"groups", TF::Array | TF::Na, true},
+       {"labels", TF::Array | TF::Na, true},
        {"title", TF::String, true},
        {"file", TF::String, true},
        {"show", TF::Bool, true},
@@ -1667,6 +1690,20 @@ class Registry {
       plot::plot_residuals_fn,
       TF::Bool,
       {{"model", TF::Dict},
+       {"title", TF::String, true},
+       {"file", TF::String, true},
+       {"show", TF::Bool, true},
+       {"color", TF::Bool, true}}
+    );
+    // plot_roc(actual: matrix|array, predicted: matrix|array, title: string =
+    // "ROC Curve", file: string = "", show: bool = true, color: bool = true) @
+    // dict
+    register_fn(
+      builtin_kws(PlotRoc),
+      plot::plot_roc_fn,
+      TF::Dict,
+      {{"actual", TF::Matrix | TF::Array},
+       {"predicted", TF::Matrix | TF::Array},
        {"title", TF::String, true},
        {"file", TF::String, true},
        {"show", TF::Bool, true},

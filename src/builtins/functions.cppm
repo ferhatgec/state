@@ -43,10 +43,10 @@ enum class BuiltinFunctions : std::uint16_t {
   DropNa, Mean, Median, Var, Sd, Min, Max, Sum,
   Quantile, Iqr, Skewness, Kurtosis, ZScore,
   Cov, Cor, CorTest, TTest, ChiSqTest, Anova, NormalityTest, WilcoxTest, KruskalTest, FriedmanTest, LeveneTest, KsTest, RunsTest, LjungBox,
-  Mse, Rmse, Mae, R2Score, ConfusionMatrix, Accuracy, Precision, Recall, F1Score,
+  Mse, Rmse, Mae, R2Score, ConfusionMatrix, Accuracy, Precision, Recall, F1Score, RocAuc, DurbinWatson,
 
   // builtins/linalg.cppm
-  Transpose, Inverse, Trace, Matmul, Solve, Eigen, Svd, Lm, Glm, Ridge, Vif, Pca, KMeans, Predict, NRow, NCol, Submatrix,
+  Transpose, Inverse, Trace, Matmul, Solve, Eigen, Svd, Lm, Glm, Ridge, Vif, Pca, KMeans, Summary, Predict, NRow, NCol, Submatrix,
 
   // builtins/utils.cppm
   Copy, Get, Set, Len, TypeOf, Seq, ForEach, Map, Filter, Collect, Select,
@@ -58,7 +58,7 @@ enum class BuiltinFunctions : std::uint16_t {
 
   // builtins/plot.cppm
   PlotHist, PlotScatter, PlotLine, PlotBar, PlotBox,
-  PlotHeatmap, PlotQQ, PlotResiduals,
+  PlotHeatmap, PlotQQ, PlotResiduals, PlotRoc,
 };
 
 constexpr auto builtin_func_kws = std::to_array<std::string_view>({
@@ -96,10 +96,10 @@ constexpr auto builtin_func_kws = std::to_array<std::string_view>({
   "drop_na", "mean", "median", "var", "sd", "min", "max", "sum",
   "quantile", "iqr", "skewness", "kurtosis", "zscore",
   "cov", "cor", "cor_test", "t_test", "chisq_test", "anova", "normality_test", "wilcox_test", "kruskal_test", "friedman_test", "levene_test", "ks_test", "runs_test", "ljung_box",
-  "mse", "rmse", "mae", "r2_score", "confusion_matrix", "accuracy", "precision", "recall", "f1_score",
+  "mse", "rmse", "mae", "r2_score", "confusion_matrix", "accuracy", "precision", "recall", "f1_score", "roc_auc", "durbin_watson",
 
   // builtins/linalg.cppm
-  "transpose", "inverse", "trace", "matmul", "solve", "eigen", "svd", "lm", "glm", "ridge", "vif", "pca", "kmeans", "predict", "nrow", "ncol", "submatrix",
+  "transpose", "inverse", "trace", "matmul", "solve", "eigen", "svd", "lm", "glm", "ridge", "vif", "pca", "kmeans", "summary", "predict", "nrow", "ncol", "submatrix",
 
   // builtins/utils.cppm
   "copy", "get", "set", "len", "type_of", "seq", "for_each", "map", "filter", "collect", "select",
@@ -111,7 +111,7 @@ constexpr auto builtin_func_kws = std::to_array<std::string_view>({
 
   // builtins/plot.cppm
   "plot_hist", "plot_scatter", "plot_line", "plot_bar", "plot_box",
-  "plot_heatmap", "plot_qq", "plot_residuals"
+  "plot_heatmap", "plot_qq", "plot_residuals", "plot_roc"
 });
 // clang-format on
 

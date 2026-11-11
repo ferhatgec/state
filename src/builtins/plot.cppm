@@ -482,7 +482,7 @@ export namespace state::builtins::plot {
     );
 
     for(int g{0}; g <= 4; ++g) {
-      double const frac{static_cast<double>(g) / 4.0};
+      auto const frac = static_cast<double>(g) / 4.0;
       double const y{(pad_t + plot_h) - (frac * plot_h)};
       double const val{frac * static_cast<double>(max_cnt)};
       std::format_to(
@@ -538,7 +538,7 @@ export namespace state::builtins::plot {
       std::string pdf_pts{};
       constexpr int steps{80};
       for(int s{0}; s <= steps; ++s) {
-        double const frac{static_cast<double>(s) / static_cast<double>(steps)};
+        auto const frac = static_cast<double>(s) / static_cast<double>(steps);
         double const x_val{min_v + (frac * (max_v - min_v))};
         double const z{(x_val - mean) / sd};
         double const pdf{(1.0 / (sd * std::sqrt(2.0 * std::numbers::pi))) *
@@ -688,8 +688,8 @@ export namespace state::builtins::plot {
     constexpr auto CW = 56UZ;
     constexpr auto CH = 15UZ;
     BrailleCanvas canvas{CW, CH};
-    int const pw{static_cast<int>(canvas.pixel_width() - 1UZ)};
-    int const ph{static_cast<int>(canvas.pixel_height() - 1UZ)};
+    auto const pw = static_cast<int>(canvas.pixel_width() - 1UZ);
+    auto const ph = static_cast<int>(canvas.pixel_height() - 1UZ);
 
     auto to_px = [&](double x) {
       return static_cast<int>(std::round(((x - x_min) / (x_max - x_min)) * pw));
@@ -772,7 +772,7 @@ export namespace state::builtins::plot {
     );
 
     for(int g{0}; g <= 4; ++g) {
-      double const frac{static_cast<double>(g) / 4.0};
+      auto const frac = static_cast<double>(g) / 4.0;
       double const gy{(pad_t + plot_h) - (frac * plot_h)};
       double const gx{pad_l + (frac * plot_w)};
       double const y_val{clean_zero(y_min + (frac * (y_max - y_min)))};
@@ -971,8 +971,8 @@ export namespace state::builtins::plot {
     constexpr auto CW = 56UZ;
     constexpr auto CH = 14UZ;
     BrailleCanvas canvas{CW, CH};
-    int const pw{static_cast<int>(canvas.pixel_width() - 1UZ)};
-    int const ph{static_cast<int>(canvas.pixel_height() - 1UZ)};
+    auto const pw = static_cast<int>(canvas.pixel_width() - 1UZ);
+    auto const ph = static_cast<int>(canvas.pixel_height() - 1UZ);
 
     auto to_px = [&](double x) {
       return static_cast<int>(std::round(((x - x_min) / (x_max - x_min)) * pw));
@@ -1051,7 +1051,7 @@ export namespace state::builtins::plot {
     );
 
     for(int g{0}; g <= 4; ++g) {
-      double const frac{static_cast<double>(g) / 4.0};
+      auto const frac = static_cast<double>(g) / 4.0;
       double const gy{(pad_t + plot_h) - (frac * plot_h)};
       double const gx{pad_l + (frac * plot_w)};
       double const y_val{clean_zero(y_min + (frac * (y_max - y_min)))};
@@ -1274,7 +1274,7 @@ export namespace state::builtins::plot {
     );
 
     for(int g{0}; g <= 4; ++g) {
-      double const frac{static_cast<double>(g) / 4.0};
+      auto const frac = static_cast<double>(g) / 4.0;
       double const gy{(pad_t + plot_h) - (frac * plot_h)};
       std::format_to(
         out,
@@ -1348,12 +1348,6 @@ export namespace state::builtins::plot {
 }
 
 [[nodiscard]] auto plot_box_fn(ArgsMap const& args) -> Expected<RuntimeValue> {
-  auto nums_res = extract_clean_nums(args, "input");
-  if(!nums_res)
-    return std::unexpected(std::move(nums_res.error()));
-  auto& nums = *nums_res;
-  std::ranges::sort(nums);
-
   auto const title_res = get_opt_typed<StringType>(args, "title", "Box Plot");
   if(!title_res)
     return std::unexpected(std::move(title_res.error()));
@@ -1366,6 +1360,285 @@ export namespace state::builtins::plot {
   auto const color_res = get_opt_typed<BooleanType>(args, "color", true);
   if(!color_res)
     return std::unexpected(std::move(color_res.error()));
+
+  // Check if multi-group box plot is requested via 'groups' or array-of-arrays
+  auto const input_arg = get_req_arg(args, "input");
+  if(!input_arg)
+    return std::unexpected(std::move(input_arg.error()));
+
+  bool is_grouped{false};
+  std::vector<std::string> grp_names{};
+  std::vector<std::vector<double>> grp_data{};
+
+  if(
+    auto const grp_it = args.find("groups");
+    grp_it != args.end() && !std::holds_alternative<NaType>(grp_it->second)
+  ) {
+    auto const* in_arr = std::get_if<ArrayType>(*input_arg);
+    auto const* grp_arr = std::get_if<ArrayType>(&grp_it->second);
+    if(!in_arr || !grp_arr || (*in_arr)->get_vec().size() != (*grp_arr)->get_vec().size()) {
+      return make_error(
+        ErrorCode::DimensionMismatch,
+        "plot_box 'input' and 'groups' must be arrays of equal length."
+      );
+    }
+    is_grouped = true;
+    auto const& iv = (*in_arr)->get_vec();
+    auto const& gv = (*grp_arr)->get_vec();
+    std::unordered_map<std::string, std::size_t> name_to_idx{};
+    for(auto i = 0UZ; i < iv.size(); ++i) {
+      if(std::holds_alternative<NaType>(iv[i]) || std::holds_alternative<NaType>(gv[i]))
+        continue;
+      auto const* n = std::get_if<NumericType>(&iv[i]);
+      if(!n) {
+        return make_error(
+          ErrorCode::InvalidArgumentType,
+          "plot_box 'input' must contain numeric values."
+        );
+      }
+      std::string const g_name = to_string(gv[i]);
+      if(auto it = name_to_idx.find(g_name); it != name_to_idx.end()) {
+        grp_data[it->second].push_back(*n);
+      } else {
+        name_to_idx.emplace(g_name, grp_data.size());
+        grp_names.push_back(g_name);
+        grp_data.push_back({*n});
+      }
+    }
+  } else if(auto const* in_arr = std::get_if<ArrayType>(*input_arg)) {
+    auto const& outer = (*in_arr)->get_vec();
+    if(!outer.empty() && std::holds_alternative<ArrayType>(outer.front())) {
+      is_grouped = true;
+      for(auto g_idx = 0UZ; g_idx < outer.size(); ++g_idx) {
+        auto const* sub = std::get_if<ArrayType>(&outer[g_idx]);
+        if(!sub) {
+          return make_error(
+            ErrorCode::InvalidArgumentType,
+            "plot_box nested input must be an array of numeric arrays."
+          );
+        }
+        std::vector<double> g_vals{};
+        for(auto const& v : (*sub)->get_vec()) {
+          if(std::holds_alternative<NaType>(v))
+            continue;
+          if(auto const* n = std::get_if<NumericType>(&v))
+            g_vals.push_back(*n);
+          else
+            return make_error(
+              ErrorCode::InvalidArgumentType,
+              "plot_box sub-arrays must contain numeric values."
+            );
+        }
+        if(!g_vals.empty()) {
+          grp_names.push_back(std::format("Group {}", g_idx + 1UZ));
+          grp_data.push_back(std::move(g_vals));
+        }
+      }
+    }
+  }
+
+  if(is_grouped) {
+    if(grp_data.empty()) {
+      return make_error(
+        ErrorCode::InvalidArgumentValue,
+        "plot_box has no non-empty groups to plot."
+      );
+    }
+    if(
+      auto const lbl_it = args.find("labels");
+      lbl_it != args.end() && !std::holds_alternative<NaType>(lbl_it->second)
+    ) {
+      if(auto const* l_arr = std::get_if<ArrayType>(&lbl_it->second)) {
+        auto const& lv = (*l_arr)->get_vec();
+        for(auto i = 0UZ; i < std::min(lv.size(), grp_names.size()); ++i)
+          grp_names[i] = to_string(lv[i]);
+      }
+    }
+
+    struct BoxStats {
+      std::string name;
+      std::size_t n{};
+      double v_min{};
+      double q25{};
+      double med{};
+      double mean{};
+      double q75{};
+      double v_max{};
+    };
+
+    std::vector<BoxStats> stats{};
+    stats.reserve(grp_data.size());
+    double global_min = std::numeric_limits<double>::infinity();
+    double global_max = -std::numeric_limits<double>::infinity();
+
+    for(auto i = 0UZ; i < grp_data.size(); ++i) {
+      auto& g = grp_data[i];
+      std::ranges::sort(g);
+      double const vmin = g.front();
+      double const vmax = g.back();
+      global_min = std::min(global_min, vmin);
+      global_max = std::max(global_max, vmax);
+      double const gm =
+        std::accumulate(g.begin(), g.end(), 0.0) / static_cast<double>(g.size());
+      stats.push_back(BoxStats{
+        .name = grp_names[i],
+        .n = g.size(),
+        .v_min = vmin,
+        .q25 = sorted_q(g, 0.25),
+        .med = sorted_q(g, 0.50),
+        .mean = gm,
+        .q75 = sorted_q(g, 0.75),
+        .v_max = vmax,
+      });
+    }
+
+    constexpr auto W_CHARS = 48UZ;
+    double const g_span =
+      (global_max > global_min) ? (global_max - global_min) : 1.0;
+    auto pos_of_g = [&](double v) {
+      return static_cast<std::size_t>(std::round(
+        ((v - global_min) / g_span) * static_cast<double>(W_CHARS - 1UZ)
+      ));
+    };
+
+    if(*show_res) {
+      bool const use_color = *color_res;
+      static constexpr auto ANSI_PAL = std::to_array<std::string_view>(
+        {ANSI_BLUE, ANSI_GREEN, ANSI_AMBER, ANSI_RED}
+      );
+      std::string_view rst_col = use_color ? ANSI_RESET : "";
+      print_centered_header(*title_res, "", W_CHARS + 20UZ, use_color);
+
+      for(auto i = 0UZ; i < stats.size(); ++i) {
+        auto const& st = stats[i];
+        auto const p_min = pos_of_g(st.v_min);
+        auto const p_q25 = pos_of_g(st.q25);
+        auto const p_med = pos_of_g(st.med);
+        auto const p_q75 = pos_of_g(st.q75);
+        auto const p_max = pos_of_g(st.v_max);
+
+        std::string line(W_CHARS, ' ');
+        for(auto c = p_min; c <= p_max && c < W_CHARS; ++c)
+          line[c] = '-';
+        for(auto c = p_q25; c <= p_q75 && c < W_CHARS; ++c)
+          line[c] = '=';
+        line[p_min] = '|';
+        line[p_max] = '|';
+        line[p_q25] = '[';
+        line[p_q75] = ']';
+        line[p_med] = '#';
+
+        std::string lbl = st.name;
+        if(lbl.size() > 12UZ)
+          lbl.resize(12UZ);
+        std::string_view col_code =
+          use_color ? ANSI_PAL[i % ANSI_PAL.size()] : "";
+        std::println(
+          "  {:>12} | {}{}{} | Med: {:>6.2f} (IQR: {:>6.2f}, n={})",
+          lbl,
+          col_code,
+          line,
+          rst_col,
+          st.med,
+          st.q75 - st.q25,
+          st.n
+        );
+      }
+      std::println(
+        "  {:>12}   {:<24.2f}{:>24.2f}\n", "", global_min, global_max
+      );
+    }
+
+    if(!file_res->empty()) {
+      constexpr double W{820.0};
+      auto const n_grp = static_cast<double>(stats.size());
+      double const H{110.0 + (n_grp * 65.0)};
+      constexpr double pad_l{130.0};
+      constexpr double pad_r{60.0};
+      constexpr double plot_w{W - pad_l - pad_r};
+      auto map_x = [&](double v) {
+        return pad_l + (((v - global_min) / g_span) * plot_w);
+      };
+
+      std::string svg{};
+      svg.reserve(4096);
+      auto out = std::back_inserter(svg);
+      std::format_to(
+        out,
+        "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 {} {}\" "
+        "width=\"{}\" height=\"{}\">\n"
+        "  <rect width=\"100%\" height=\"100%\" fill=\"#ffffff\" rx=\"8\"/>\n"
+        "  <text x=\"{}\" y=\"36\" text-anchor=\"middle\" "
+        "font-family=\"monospace\" font-size=\"18\" font-weight=\"bold\" "
+        "fill=\"#111111\">{}</text>\n",
+        W,
+        H,
+        W,
+        H,
+        W * 0.5,
+        xml_escape(*title_res)
+      );
+
+      for(auto i = 0UZ; i < stats.size(); ++i) {
+        auto const& st = stats[i];
+        double const cy = 80.0 + (static_cast<double>(i) * 65.0);
+        std::string_view hex = SVG_PALETTE[i % SVG_PALETTE.size()];
+        std::format_to(
+          out,
+          "  <text x=\"{}\" y=\"{:.1f}\" text-anchor=\"end\" "
+          "font-family=\"monospace\" font-size=\"13\" font-weight=\"bold\" "
+          "fill=\"#1e293b\">{}</text>\n"
+          "  <line x1=\"{:.1f}\" y1=\"{:.1f}\" x2=\"{:.1f}\" y2=\"{:.1f}\" "
+          "stroke=\"#334155\" stroke-width=\"2\"/>\n"
+          "  <line x1=\"{:.1f}\" y1=\"{:.1f}\" x2=\"{:.1f}\" y2=\"{:.1f}\" "
+          "stroke=\"#334155\" stroke-width=\"2\"/>\n"
+          "  <line x1=\"{:.1f}\" y1=\"{:.1f}\" x2=\"{:.1f}\" y2=\"{:.1f}\" "
+          "stroke=\"#334155\" stroke-width=\"2\"/>\n"
+          "  <rect x=\"{:.1f}\" y=\"{:.1f}\" width=\"{:.1f}\" height=\"36\" "
+          "fill=\"{}\" fill-opacity=\"0.22\" stroke=\"{}\" stroke-width=\"2\" rx=\"3\"/>\n"
+          "  <line x1=\"{:.1f}\" y1=\"{:.1f}\" x2=\"{:.1f}\" y2=\"{:.1f}\" "
+          "stroke=\"#ff3b30\" stroke-width=\"3\"/>\n"
+          "  <circle cx=\"{:.1f}\" cy=\"{:.1f}\" r=\"4\" fill=\"#111111\"/>\n",
+          pad_l - 14.0,
+          cy + 5.0,
+          xml_escape(st.name),
+          map_x(st.v_min),
+          cy,
+          map_x(st.v_max),
+          cy,
+          map_x(st.v_min),
+          cy - 12.0,
+          map_x(st.v_min),
+          cy + 12.0,
+          map_x(st.v_max),
+          cy - 12.0,
+          map_x(st.v_max),
+          cy + 12.0,
+          map_x(st.q25),
+          cy - 18.0,
+          std::max(2.0, map_x(st.q75) - map_x(st.q25)),
+          hex,
+          hex,
+          map_x(st.med),
+          cy - 18.0,
+          map_x(st.med),
+          cy + 18.0,
+          map_x(st.mean),
+          cy
+        );
+      }
+      std::format_to(out, "</svg>\n");
+      if(auto res = write_svg_file(*file_res, svg); !res)
+        return std::unexpected(std::move(res.error()));
+    }
+    return RuntimeValue{true};
+  }
+
+  auto nums_res = extract_clean_nums(args, "input");
+  if(!nums_res)
+    return std::unexpected(std::move(nums_res.error()));
+  auto& nums = *nums_res;
+  std::ranges::sort(nums);
 
   double const v_min{nums.front()};
   double const q25{sorted_q(nums, 0.25)};
@@ -1583,15 +1856,15 @@ export namespace state::builtins::plot {
     double const t{std::clamp((v - v_min) / (v_max - v_min), 0.0, 1.0)};
     if(t < 0.5) {
       double const u{t * 2.0};
-      int const r{static_cast<int>(std::round(37.0 + (u * (248.0 - 37.0))))};
-      int const g{static_cast<int>(std::round(99.0 + (u * (250.0 - 99.0))))};
-      int const b{static_cast<int>(std::round(235.0 + (u * (252.0 - 235.0))))};
+      auto const r = static_cast<int>(std::round(37.0 + (u * (248.0 - 37.0))));
+      auto const g = static_cast<int>(std::round(99.0 + (u * (250.0 - 99.0))));
+      auto const b = static_cast<int>(std::round(235.0 + (u * (252.0 - 235.0))));
       return {r, g, b};
     }
     double const u{(t - 0.5) * 2.0};
-    int const r{static_cast<int>(std::round(248.0 + (u * (255.0 - 248.0))))};
-    int const g{static_cast<int>(std::round(250.0 + (u * (59.0 - 250.0))))};
-    int const b{static_cast<int>(std::round(252.0 + (u * (48.0 - 252.0))))};
+    auto const r = static_cast<int>(std::round(248.0 + (u * (255.0 - 248.0))));
+    auto const g = static_cast<int>(std::round(250.0 + (u * (59.0 - 250.0))));
+    auto const b = static_cast<int>(std::round(252.0 + (u * (48.0 - 252.0))));
     return {r, g, b};
   };
 
@@ -1765,7 +2038,7 @@ export namespace state::builtins::plot {
     return std::unexpected(std::move(color_res.error()));
 
   auto const n = sample.size();
-  double const n_d{static_cast<double>(n)};
+  auto const n_d = static_cast<double>(n);
   double const mean{std::accumulate(sample.begin(), sample.end(), 0.0) / n_d};
   double sq{0.0};
   for(double const x : sample)
@@ -1851,6 +2124,241 @@ export namespace state::builtins::plot {
   scatter_args["show"] = RuntimeValue{*show_res};
   scatter_args["color"] = RuntimeValue{*color_res};
   return plot_scatter_fn(scatter_args);
+}
+
+[[nodiscard]] auto plot_roc_fn(ArgsMap const& args) -> Expected<RuntimeValue> {
+  auto const act_res = extract_clean_nums(args, "actual");
+  if(!act_res)
+    return std::unexpected(std::move(act_res.error()));
+  auto const prd_res = extract_clean_nums(args, "predicted");
+  if(!prd_res)
+    return std::unexpected(std::move(prd_res.error()));
+  auto const title_res = get_opt_typed<StringType>(args, "title", "ROC Curve");
+  if(!title_res)
+    return std::unexpected(std::move(title_res.error()));
+  auto const file_res = get_opt_typed<StringType>(args, "file", "");
+  if(!file_res)
+    return std::unexpected(std::move(file_res.error()));
+  auto const show_res = get_opt_typed<BooleanType>(args, "show", true);
+  if(!show_res)
+    return std::unexpected(std::move(show_res.error()));
+  auto const color_res = get_opt_typed<BooleanType>(args, "color", true);
+  if(!color_res)
+    return std::unexpected(std::move(color_res.error()));
+
+  auto const& y_true = *act_res;
+  auto const& y_score = *prd_res;
+  if(y_true.size() != y_score.size() || y_true.size() < 2UZ) {
+    return make_error(
+      ErrorCode::DimensionMismatch,
+      "plot_roc 'actual' ({}) and 'predicted' ({}) must have equal length >= 2.",
+      y_true.size(),
+      y_score.size()
+    );
+  }
+
+  auto const n = y_true.size();
+  std::vector<std::size_t> order(n);
+  std::iota(order.begin(), order.end(), 0UZ);
+  std::ranges::sort(order, [&](std::size_t a, std::size_t b) {
+    return y_score[a] > y_score[b];
+  });
+
+  double total_pos{0.0};
+  double total_neg{0.0};
+  for(double const y : y_true) {
+    if(y >= 0.5)
+      total_pos += 1.0;
+    else
+      total_neg += 1.0;
+  }
+  if(total_pos <= 0.0 || total_neg <= 0.0) {
+    return make_error(
+      ErrorCode::InvalidArgumentValue,
+      "plot_roc requires both positive and negative actual labels."
+    );
+  }
+
+  std::vector<double> fpr_vec{0.0};
+  std::vector<double> tpr_vec{0.0};
+  std::vector<double> thr_vec{y_score[order.front()] + 1.0};
+
+  double tp{0.0};
+  double fp{0.0};
+  auto i = 0UZ;
+  while(i < n) {
+    double const curr_score = y_score[order[i]];
+    while(i < n && y_score[order[i]] == curr_score) {
+      if(y_true[order[i]] >= 0.5)
+        tp += 1.0;
+      else
+        fp += 1.0;
+      ++i;
+    }
+    fpr_vec.push_back(fp / total_neg);
+    tpr_vec.push_back(tp / total_pos);
+    thr_vec.push_back(curr_score);
+  }
+
+  double auc{0.0};
+  double best_j{-1.0};
+  double best_thr{0.5};
+  double best_fpr{0.0};
+  double best_tpr{0.0};
+
+  for(auto k = 0UZ; k < fpr_vec.size(); ++k) {
+    if(k > 0UZ) {
+      double const dx = fpr_vec[k] - fpr_vec[k - 1UZ];
+      double const avg_y = 0.5 * (tpr_vec[k] + tpr_vec[k - 1UZ]);
+      auc += dx * avg_y;
+    }
+    double const j_stat = tpr_vec[k] - fpr_vec[k];
+    if(j_stat > best_j) {
+      best_j = j_stat;
+      best_thr = thr_vec[k];
+      best_fpr = fpr_vec[k];
+      best_tpr = tpr_vec[k];
+    }
+  }
+
+  std::string const sub_text = std::format(
+    "AUC = {:.4f} | Optimal Threshold = {:.4f} (Youden J = {:.4f})",
+    auc,
+    best_thr,
+    best_j
+  );
+
+  if(*show_res) {
+    bool const use_color = *color_res;
+    constexpr auto CW = 56UZ;
+    constexpr auto CH = 16UZ;
+    BrailleCanvas canvas(CW, CH);
+    auto const pw = static_cast<int>(canvas.pixel_width() - 1UZ);
+    auto const ph = static_cast<int>(canvas.pixel_height() - 1UZ);
+
+    // Random guess diagonal (TPR = FPR)
+    canvas.draw_line(0, ph, pw, 0, 5U);
+
+    // ROC Curve segments
+    for(auto k = 1UZ; k < fpr_vec.size(); ++k) {
+      auto const x0 = static_cast<int>(std::round(fpr_vec[k - 1UZ] * pw));
+      auto const y0 =
+        ph - static_cast<int>(std::round(tpr_vec[k - 1UZ] * ph));
+      auto const x1 = static_cast<int>(std::round(fpr_vec[k] * pw));
+      auto const y1 = ph - static_cast<int>(std::round(tpr_vec[k] * ph));
+      canvas.draw_line(x0, y0, x1, y1, 1U);
+    }
+
+    print_centered_header(*title_res, sub_text, CW + 12UZ, use_color);
+    for(auto r = 0UZ; r < CH; ++r) {
+      if(r == 0UZ)
+        std::print("  {:>8.2f} ┤", 1.0);
+      else if(r == CH / 2UZ)
+        std::print("  {:>8.2f} ┤", 0.5);
+      else if(r + 1UZ == CH)
+        std::print("  {:>8.2f} ┤", 0.0);
+      else
+        std::print("           │");
+      std::println("{}", canvas.render_row(r, use_color));
+    }
+    std::println("           └{:─<{}}┘", "", CW);
+    std::println(
+      "            {:<26}{:>30}\n", "0.00 (FPR)", "1.00"
+    );
+  }
+
+  if(!file_res->empty()) {
+    constexpr double W{680.0};
+    constexpr double H{560.0};
+    constexpr double pad_l{80.0};
+    constexpr double pad_r{50.0};
+    constexpr double pad_t{80.0};
+    constexpr double pad_b{70.0};
+    constexpr double plot_w{W - pad_l - pad_r};
+    constexpr double plot_h{H - pad_t - pad_b};
+
+    auto map_x = [&](double x) { return pad_l + (x * plot_w); };
+    auto map_y = [&](double y) { return (pad_t + plot_h) - (y * plot_h); };
+
+    std::string svg{};
+    svg.reserve(4096);
+    auto out = std::back_inserter(svg);
+    std::format_to(
+      out,
+      "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 {} {}\" "
+      "width=\"{}\" height=\"{}\">\n"
+      "  <rect width=\"100%\" height=\"100%\" fill=\"#ffffff\" rx=\"8\"/>\n"
+      "  <text x=\"{}\" y=\"34\" text-anchor=\"middle\" "
+      "font-family=\"monospace\" font-size=\"18\" font-weight=\"bold\" "
+      "fill=\"#111111\">{}</text>\n"
+      "  <text x=\"{}\" y=\"56\" text-anchor=\"middle\" "
+      "font-family=\"monospace\" font-size=\"13\" fill=\"#475569\">{}</text>\n"
+      "  <line x1=\"{:.1f}\" y1=\"{:.1f}\" x2=\"{:.1f}\" y2=\"{:.1f}\" "
+      "stroke=\"#94a3b8\" stroke-width=\"2\" stroke-dasharray=\"6,4\"/>\n",
+      W,
+      H,
+      W,
+      H,
+      W * 0.5,
+      xml_escape(*title_res),
+      W * 0.5,
+      xml_escape(sub_text),
+      map_x(0.0),
+      map_y(0.0),
+      map_x(1.0),
+      map_y(1.0)
+    );
+
+    std::string poly_pts{};
+    for(auto k = 0UZ; k < fpr_vec.size(); ++k) {
+      poly_pts +=
+        std::format("{:.1f},{:.1f} ", map_x(fpr_vec[k]), map_y(tpr_vec[k]));
+    }
+    std::format_to(
+      out,
+      "  <polyline fill=\"none\" stroke=\"#2563eb\" stroke-width=\"3\" "
+      "points=\"{}\"/>\n"
+      "  <circle cx=\"{:.1f}\" cy=\"{:.1f}\" r=\"5.5\" fill=\"#ff3b30\" "
+      "stroke=\"#ffffff\" stroke-width=\"1.5\"/>\n"
+      "  <line x1=\"{}\" y1=\"{}\" x2=\"{}\" y2=\"{}\" stroke=\"#111111\" "
+      "stroke-width=\"2\"/>\n"
+      "  <line x1=\"{}\" y1=\"{}\" x2=\"{}\" y2=\"{}\" stroke=\"#111111\" "
+      "stroke-width=\"2\"/>\n"
+      "</svg>\n",
+      poly_pts,
+      map_x(best_fpr),
+      map_y(best_tpr),
+      pad_l,
+      pad_t,
+      pad_l,
+      pad_t + plot_h,
+      pad_l,
+      pad_t + plot_h,
+      W - pad_r,
+      pad_t + plot_h
+    );
+
+    if(auto res = write_svg_file(*file_res, svg); !res)
+      return std::unexpected(std::move(res.error()));
+  }
+
+  auto fpr_arr = std::make_shared<Array>();
+  auto tpr_arr = std::make_shared<Array>();
+  auto thr_arr = std::make_shared<Array>();
+  for(auto k = 0UZ; k < fpr_vec.size(); ++k) {
+    fpr_arr->push(RuntimeValue{fpr_vec[k]});
+    tpr_arr->push(RuntimeValue{tpr_vec[k]});
+    thr_arr->push(RuntimeValue{thr_vec[k]});
+  }
+
+  auto res = std::make_shared<Dict>();
+  res->set("auc", RuntimeValue{auc});
+  res->set("optimal_threshold", RuntimeValue{best_thr});
+  res->set("youden_j", RuntimeValue{best_j});
+  res->set("fpr", RuntimeValue{std::move(fpr_arr)});
+  res->set("tpr", RuntimeValue{std::move(tpr_arr)});
+  res->set("thresholds", RuntimeValue{std::move(thr_arr)});
+  return RuntimeValue{std::move(res)};
 }
 
 } // namespace state::builtins::plot

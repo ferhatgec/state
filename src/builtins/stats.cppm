@@ -287,7 +287,7 @@ struct RankResult {
     auto const t = (j - i) + 1UZ;
     if(t > 1UZ) {
       out.tie_counts.push_back(t);
-      double const td = static_cast<double>(t);
+      auto const td = static_cast<double>(t);
       out.tie_sum_t3_minus_t += (td * td * td) - td;
     }
     i = j + 1UZ;
@@ -428,13 +428,13 @@ struct KendallResult {
   auto const rx = compute_ranks_with_ties(x);
   auto const ry = compute_ranks_with_ties(y);
 
-  double const nd = static_cast<double>(n);
+  auto const nd = static_cast<double>(n);
   double const v0 = nd * (nd - 1.0) * ((2.0 * nd) + 5.0);
   double vt{0.0};
   double v1_x{0.0};
   double v2_x{0.0};
   for(auto const tc : rx.tie_counts) {
-    double const t = static_cast<double>(tc);
+    auto const t = static_cast<double>(tc);
     vt += t * (t - 1.0) * ((2.0 * t) + 5.0);
     v1_x += t * (t - 1.0);
     v2_x += t * (t - 1.0) * (t - 2.0);
@@ -443,7 +443,7 @@ struct KendallResult {
   double v1_y{0.0};
   double v2_y{0.0};
   for(auto const tc : ry.tie_counts) {
-    double const u = static_cast<double>(tc);
+    auto const u = static_cast<double>(tc);
     vu += u * (u - 1.0) * ((2.0 * u) + 5.0);
     v1_y += u * (u - 1.0);
     v2_y += u * (u - 1.0) * (u - 2.0);
@@ -2084,7 +2084,7 @@ export namespace state::builtins::stats {
     return RuntimeValue{NaType{}};
 
   auto const& vec = ext->values;
-  double const n = static_cast<double>(vec.size());
+  auto const n = static_cast<double>(vec.size());
   double const mean = std::accumulate(vec.begin(), vec.end(), 0.0) / n;
 
   double m2{0.0};
@@ -2115,7 +2115,7 @@ export namespace state::builtins::stats {
     return RuntimeValue{NaType{}};
 
   auto const& vec = ext->values;
-  double const n = static_cast<double>(vec.size());
+  auto const n = static_cast<double>(vec.size());
   double const mean = std::accumulate(vec.begin(), vec.end(), 0.0) / n;
 
   double m2{0.0};
@@ -2647,7 +2647,7 @@ export namespace state::builtins::stats {
       );
     }
 
-    double const n = static_cast<double>(diffs.size());
+    auto const n = static_cast<double>(diffs.size());
     estimate = std::accumulate(diffs.begin(), diffs.end(), 0.0) / n;
     double sq{0.0};
     for(double const v : diffs)
@@ -2663,8 +2663,8 @@ export namespace state::builtins::stats {
         "two-sample t_test requires at least 2 observations per group."
       );
     }
-    double const n1 = static_cast<double>(x.size());
-    double const n2 = static_cast<double>(y.size());
+    auto const n1 = static_cast<double>(x.size());
+    auto const n2 = static_cast<double>(y.size());
     double const m1 = std::accumulate(x.begin(), x.end(), 0.0) / n1;
     double const m2 = std::accumulate(y.begin(), y.end(), 0.0) / n2;
     estimate = m1 - m2;
@@ -2922,15 +2922,15 @@ export namespace state::builtins::stats {
   double ss_within{0.0};
 
   for(auto const& g : group_samples) {
-    double const gn = static_cast<double>(g.size());
+    auto const gn = static_cast<double>(g.size());
     double const gm = std::accumulate(g.begin(), g.end(), 0.0) / gn;
     ss_between += gn * (gm - grand_mean) * (gm - grand_mean);
     for(double const x : g)
       ss_within += (x - gm) * (x - gm);
   }
 
-  double const df_between = static_cast<double>(group_samples.size() - 1UZ);
-  double const df_within = static_cast<double>(total_n - group_samples.size());
+  auto const df_between = static_cast<double>(group_samples.size() - 1UZ);
+  auto const df_within = static_cast<double>(total_n - group_samples.size());
   double const ms_between = ss_between / df_between;
   double const ms_within = ss_within / df_within;
   double const f_stat = (ms_within > 0.0) ? (ms_between / ms_within) : 0.0;
@@ -2963,7 +2963,7 @@ export namespace state::builtins::stats {
   }
 
   auto const& vec = ext->values;
-  double const n = static_cast<double>(vec.size());
+  auto const n = static_cast<double>(vec.size());
   double const mean = std::accumulate(vec.begin(), vec.end(), 0.0) / n;
 
   double m2 = 0.0, m3 = 0.0, m4{0.0};
@@ -3219,7 +3219,7 @@ export namespace state::builtins::stats {
     }
   }
 
-  double const n = static_cast<double>(x_clean.size());
+  auto const n = static_cast<double>(x_clean.size());
   double const mx = std::accumulate(x_clean.begin(), x_clean.end(), 0.0) / n;
   double const my = std::accumulate(y_clean.begin(), y_clean.end(), 0.0) / n;
   double num{0.0};
@@ -3383,7 +3383,7 @@ export namespace state::builtins::stats {
         w_minus += rk.ranks[i];
     }
 
-    double const nd = static_cast<double>(n_r);
+    auto const nd = static_cast<double>(n_r);
     double const mean_v = (nd * (nd + 1.0)) / 4.0;
     double const var_v =
       ((nd * (nd + 1.0) * ((2.0 * nd) + 1.0)) / 24.0) -
@@ -3431,9 +3431,9 @@ export namespace state::builtins::stats {
   for(auto i = 0UZ; i < n1; ++i)
     r1 += rk.ranks[i];
 
-  double const n1d = static_cast<double>(n1);
-  double const n2d = static_cast<double>(n2);
-  double const nd = static_cast<double>(n_tot);
+  auto const n1d = static_cast<double>(n1);
+  auto const n2d = static_cast<double>(n2);
+  auto const nd = static_cast<double>(n_tot);
   double const u1 = r1 - ((n1d * (n1d + 1.0)) * 0.5);
   double const u2 = (n1d * n2d) - u1;
   double const mean_u = (n1d * n2d) * 0.5;
@@ -3481,7 +3481,7 @@ export namespace state::builtins::stats {
   }
 
   auto const rk = compute_ranks_with_ties(pooled);
-  double const n = static_cast<double>(pooled.size());
+  auto const n = static_cast<double>(pooled.size());
   double sum_r2_over_ni{0.0};
   auto offset = 0UZ;
   for(auto const& g : group_samples) {
@@ -3496,7 +3496,7 @@ export namespace state::builtins::stats {
     ((12.0 / (n * (n + 1.0))) * sum_r2_over_ni) - (3.0 * (n + 1.0));
   double const tie_corr = 1.0 - (rk.tie_sum_t3_minus_t / ((n * n * n) - n));
   double const h_stat = (tie_corr > 0.0) ? (h_raw / tie_corr) : 0.0;
-  double const df = static_cast<double>(group_samples.size() - 1UZ);
+  auto const df = static_cast<double>(group_samples.size() - 1UZ);
 
   chi_squared_distribution<double, NoThrowPolicy> dist(df);
   errno = 0;
@@ -3626,8 +3626,8 @@ export namespace state::builtins::stats {
       col_rank_sums[j] += rk.ranks[j];
   }
 
-  double const n = static_cast<double>(n_blocks);
-  double const k = static_cast<double>(k_treat);
+  auto const n = static_cast<double>(n_blocks);
+  auto const k = static_cast<double>(k_treat);
   double const expected_r = (n * (k + 1.0)) * 0.5;
   double ss_r{0.0};
   for(double const r_j : col_rank_sums) {
@@ -3728,15 +3728,15 @@ export namespace state::builtins::stats {
   double ss_between{0.0};
   double ss_within{0.0};
   for(auto const& zg : z_groups) {
-    double const gn = static_cast<double>(zg.size());
+    auto const gn = static_cast<double>(zg.size());
     double const gm = std::accumulate(zg.begin(), zg.end(), 0.0) / gn;
     ss_between += gn * (gm - grand_mean) * (gm - grand_mean);
     for(double const z : zg)
       ss_within += (z - gm) * (z - gm);
   }
 
-  double const df_between = static_cast<double>(z_groups.size() - 1UZ);
-  double const df_within = static_cast<double>(total_n - z_groups.size());
+  auto const df_between = static_cast<double>(z_groups.size() - 1UZ);
+  auto const df_within = static_cast<double>(total_n - z_groups.size());
   double const ms_between = ss_between / df_between;
   double const ms_within = ss_within / df_within;
   double const f_stat = (ms_within > 0.0) ? (ms_between / ms_within) : 0.0;
@@ -3812,8 +3812,8 @@ export namespace state::builtins::stats {
     }
     std::ranges::sort(y);
 
-    double const n1 = static_cast<double>(x.size());
-    double const n2 = static_cast<double>(y.size());
+    auto const n1 = static_cast<double>(x.size());
+    auto const n2 = static_cast<double>(y.size());
     double d_max{0.0};
 
     for(double const v : x) {
@@ -3859,12 +3859,12 @@ export namespace state::builtins::stats {
   }
 
   normal_distribution<double, NoThrowPolicy> norm_dist(*mean_res, *sd_res);
-  double const n = static_cast<double>(x.size());
+  auto const n = static_cast<double>(x.size());
   double d_max{0.0};
   errno = 0;
   for(auto i = 0UZ; i < x.size(); ++i) {
-    double const fn_hi = static_cast<double>(i + 1UZ) / n;
-    double const fn_lo = static_cast<double>(i) / n;
+    auto const fn_hi = static_cast<double>(i + 1UZ) / n;
+    auto const fn_lo = static_cast<double>(i) / n;
     double const f0 = cdf(norm_dist, x[i]);
     d_max = std::max({d_max, std::abs(fn_hi - f0), std::abs(f0 - fn_lo)});
   }
@@ -4009,7 +4009,7 @@ export namespace state::builtins::stats {
   }
 
   double const fit_dof = *dof_res;
-  double const df = static_cast<double>(lags) - fit_dof;
+  auto const df = static_cast<double>(lags) - fit_dof;
   if(df <= 0.0) {
     return make_error(
       ErrorCode::InvalidArgumentValue,
@@ -4133,6 +4133,107 @@ export namespace state::builtins::stats {
 [[nodiscard]] auto f1_score_fn(ArgsMap const& args) -> Expected<RuntimeValue> {
   return confusion_matrix_fn(args).transform([](RuntimeValue const& v) {
     return std::get<DictType>(v)->get("f1_score");
+  });
+}
+
+[[nodiscard]] auto roc_auc_fn(ArgsMap const& args) -> Expected<RuntimeValue> {
+  auto pairs = extract_metric_pairs(args);
+  if(!pairs)
+    return std::unexpected(std::move(pairs.error()));
+  auto const& [y_true, y_pred] = *pairs;
+
+  auto const rk = compute_ranks_with_ties(y_pred);
+  double r_pos{0.0};
+  std::size_t n_pos{0UZ};
+  std::size_t n_neg{0UZ};
+
+  for(auto i = 0UZ; i < y_true.size(); ++i) {
+    if(y_true[i] >= 0.5) {
+      r_pos += rk.ranks[i];
+      ++n_pos;
+    } else {
+      ++n_neg;
+    }
+  }
+
+  if(n_pos == 0UZ || n_neg == 0UZ) {
+    return make_error(
+      ErrorCode::InvalidArgumentValue,
+      "roc_auc requires both positive (>= 0.5) and negative (< 0.5) actual classes."
+    );
+  }
+
+  auto const np = static_cast<double>(n_pos);
+  auto const nn = static_cast<double>(n_neg);
+  double const u_pos = r_pos - ((np * (np + 1.0)) * 0.5);
+  double const auc = std::clamp(u_pos / (np * nn), 0.0, 1.0);
+  return RuntimeValue{auc};
+}
+
+[[nodiscard]] auto durbin_watson_fn(ArgsMap const& args)
+  -> Expected<RuntimeValue> {
+  auto const input_res = get_req_arg(args, "input");
+  if(!input_res)
+    return std::unexpected(std::move(input_res.error()));
+
+  std::vector<double> resid{};
+  if(auto const* dict_ptr = std::get_if<DictType>(*input_res)) {
+    auto const res_val = (*dict_ptr)->get("residuals");
+    if(auto const* res_mat = std::get_if<MatrixType>(&res_val)) {
+      auto const& m = **res_mat;
+      resid.reserve(static_cast<std::size_t>(m.size()));
+      for(Eigen::Index i = 0; i < m.size(); ++i)
+        resid.push_back(m(i));
+    } else {
+      return make_error(
+        ErrorCode::InvalidArgumentType,
+        "durbin_watson model dict must contain a 'residuals' matrix."
+      );
+    }
+  } else if(auto const* mat_ptr = std::get_if<MatrixType>(*input_res)) {
+    auto const& m = **mat_ptr;
+    resid.reserve(static_cast<std::size_t>(m.size()));
+    for(Eigen::Index i = 0; i < m.size(); ++i)
+      resid.push_back(m(i));
+  } else if(auto const* arr_ptr = std::get_if<ArrayType>(*input_res)) {
+    for(auto const& v : (*arr_ptr)->get_vec()) {
+      if(std::holds_alternative<NaType>(v))
+        continue;
+      if(auto const* n = std::get_if<NumericType>(&v))
+        resid.push_back(*n);
+      else
+        return make_error(
+          ErrorCode::InvalidArgumentType,
+          "durbin_watson array must contain numeric values."
+        );
+    }
+  } else {
+    return make_error(
+      ErrorCode::InvalidArgumentType,
+      "durbin_watson 'input' must be a model dict, matrix, or array."
+    );
+  }
+
+  if(resid.size() < 2UZ) {
+    return make_error(
+      ErrorCode::DimensionMismatch,
+      "durbin_watson requires at least 2 residual observations."
+    );
+  }
+
+  double diff_sq{0.0};
+  double sum_sq{resid[0] * resid[0]};
+  for(auto i = 1UZ; i < resid.size(); ++i) {
+    double const d = resid[i] - resid[i - 1UZ];
+    diff_sq += d * d;
+    sum_sq += resid[i] * resid[i];
+  }
+
+  if(sum_sq <= 0.0)
+    return RuntimeValue{0.0};
+  return Expected<RuntimeValue>{RuntimeValue{diff_sq / sum_sq}}.transform(
+    [](RuntimeValue v) {
+      return v;
   });
 }
 } // namespace state::builtins::stats

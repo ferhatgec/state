@@ -747,7 +747,7 @@ export namespace state::builtins::linalg {
   auto const& x_raw = x_ext->mat;
   auto const& y_mat = y_ext->mat;
   bool const intercept = *intercept_res;
-  int const max_iter = std::max(1, static_cast<int>(*max_iter_res));
+  auto const max_iter = std::max(1, static_cast<int>(*max_iter_res));
   double const tol = std::max(1e-15, *tol_res);
 
   if(x_raw.rows() != y_mat.rows() || y_mat.cols() != 1) {
@@ -1286,7 +1286,7 @@ export namespace state::builtins::linalg {
   auto const n = mat.rows();
   auto const p = mat.cols();
   auto const k = static_cast<Eigen::Index>(**k_res);
-  int const max_iter = std::max(1, static_cast<int>(*max_iter_res));
+  auto const max_iter = std::max(1, static_cast<int>(*max_iter_res));
   double const tol = std::max(1e-12, *tol_res);
 
   if(k < 2 || k > n) {
@@ -1412,7 +1412,7 @@ export namespace state::builtins::linalg {
   std::vector<Eigen::Index> old_to_new(static_cast<std::size_t>(k));
   Eigen::MatrixXd canon_centroids(k, p);
   for(Eigen::Index new_c = 0; new_c < k; ++new_c) {
-    Eigen::Index const old_c = c_order[static_cast<std::size_t>(new_c)];
+    auto const old_c = c_order[static_cast<std::size_t>(new_c)];
     old_to_new[static_cast<std::size_t>(old_c)] = new_c;
     canon_centroids.row(new_c) = best_centroids.row(old_c);
   }
@@ -1420,7 +1420,7 @@ export namespace state::builtins::linalg {
   auto clusters_arr = std::make_shared<state::data_structs::Array>();
   std::vector<double> cluster_counts(static_cast<std::size_t>(k), 0.0);
   for(Eigen::Index i = 0; i < n; ++i) {
-    Eigen::Index const new_c =
+    auto const new_c =
       old_to_new[static_cast<std::size_t>(best_labels[static_cast<std::size_t>(i)])];
     clusters_arr->push(RuntimeValue{static_cast<double>(new_c)});
     cluster_counts[static_cast<std::size_t>(new_c)] += 1.0;
@@ -1449,6 +1449,404 @@ export namespace state::builtins::linalg {
   res->set("counts", RuntimeValue{std::move(counts_arr)});
   res->set("iterations", RuntimeValue{static_cast<double>(best_iters)});
   return RuntimeValue{std::move(res)};
+}
+
+// Econometric & statistical model summary table + confidence intervals & diagnostics
+[[nodiscard]] auto summary_fn(ArgsMap const& args) -> Expected<RuntimeValue> {
+  auto const model_res = get_req_typed<DictType>(args, "input");
+  if(!model_res)
+    return std::unexpected(std::move(model_res.error()));
+  auto const conf_res = get_opt_typed<NumericType>(args, "conf_level", 0.95);
+  if(!conf_res)
+    return std::unexpected(std::move(conf_res.error()));
+  auto const show_res = get_opt_typed<BooleanType>(args, "show", true);
+  if(!show_res)
+    return std::unexpected(std::move(show_res.error()));
+
+  double const conf_level = *conf_res;
+  if(conf_level <= 0.0 || conf_level >= 1.0) {
+    return make_error(
+      ErrorCode::InvalidArgumentValue, "'conf_level' must be in (0, 1)."
+    );
+  }
+  bool const show = *show_res;
+  auto const& in_dict = **model_res;
+
+  std::vector<std::string> custom_labels{};
+  if(
+    auto const lbl_it = args.find("labels");
+    lbl_it != args.end() && !std::holds_alternative<NaType>(lbl_it->second)
+  ) {
+    if(auto const* arr = std::get_if<ArrayType>(&lbl_it->second)) {
+      for(auto const& item : (*arr)->get_vec())
+        custom_labels.push_back(state::data_structs::to_string(item));
+    }
+  }
+
+  auto sig_stars = [](double p) -> std::string_view {
+    if(p < 0.001)
+      return "***";
+    if(p < 0.01)
+      return "** ";
+    if(p < 0.05)
+      return "*  ";
+    if(p < 0.1)
+      return ".  ";
+    return "   ";
+  };
+
+  std::string model_type{"lm"};
+  if(
+    auto const mt_val = in_dict->get("model_type");
+    auto const* mt_str = std::get_if<StringType>(&mt_val)
+  ) {
+    model_type = *mt_str;
+  } else if(
+    !std::holds_alternative<NaType>(in_dict->get("explained_variance_ratio"))
+  ) {
+    model_type = "pca";
+  } else if(!std::holds_alternative<NaType>(in_dict->get("centroids"))) {
+    model_type = "kmeans";
+  }
+
+  auto out_dict = in_dict->clone();
+
+  // PCA summary
+  if(model_type == "pca") {
+    auto const sdev_v = in_dict->get("sdev");
+    auto const var_v = in_dict->get("explained_variance");
+    auto const evr_v = in_dict->get("explained_variance_ratio");
+    auto const cum_v = in_dict->get("cumulative_variance_ratio");
+    auto const* sdev_a = std::get_if<ArrayType>(&sdev_v);
+    auto const* var_a = std::get_if<ArrayType>(&var_v);
+    auto const* evr_a = std::get_if<ArrayType>(&evr_v);
+    auto const* cum_a = std::get_if<ArrayType>(&cum_v);
+    if(show && sdev_a && var_a && evr_a && cum_a) {
+      auto const m = (*sdev_a)->get_vec().size();
+      std::println("\nPCA ({} components):", m);
+      std::println(
+        "  {:<10} {:>12} {:>12} {:>12} {:>12}",
+        "COMPONENT",
+        "STD.DEV",
+        "EIGENVALUE",
+        "VAR.RATIO",
+        "CUMULATIVE"
+      );
+      for(auto i = 0UZ; i < m; ++i) {
+        std::println(
+          "  {:<10} {:>12.6f} {:>12.6f} {:>11.2f}% {:>11.2f}%",
+          std::format("PC{}", i + 1UZ),
+          std::get<NumericType>((*sdev_a)->get_vec()[i]),
+          std::get<NumericType>((*var_a)->get_vec()[i]),
+          std::get<NumericType>((*evr_a)->get_vec()[i]) * 100.0,
+          std::get<NumericType>((*cum_a)->get_vec()[i]) * 100.0
+        );
+      }
+    }
+    return RuntimeValue{std::move(out_dict)};
+  }
+
+  // K-Means summary
+  if(model_type == "kmeans") {
+    if(show) {
+      auto const c_val = in_dict->get("centroids");
+      auto const cnt_val = in_dict->get("counts");
+      auto const* c_mat = std::get_if<MatrixType>(&c_val);
+      auto const* cnt_arr = std::get_if<ArrayType>(&cnt_val);
+      double const wcss =
+        std::get<NumericType>(in_dict->get("tot_withinss"));
+      double const bcss = std::get<NumericType>(in_dict->get("betweenss"));
+      double const tss = std::get<NumericType>(in_dict->get("totss"));
+      double const r2 = std::get<NumericType>(in_dict->get("r_squared"));
+
+      std::println(
+        "\nK-Means (TSS = {:.4f}, BCSS = {:.4f}, WCSS = {:.4f}, BCSS/TSS = {:.2f}%):",
+        tss,
+        bcss,
+        wcss,
+        r2 * 100.0
+      );
+      if(c_mat && cnt_arr) {
+        std::println("  {:<8} {:<6} {}", "CLUSTER", "SIZE", "CENTROID");
+        for(Eigen::Index r = 0; r < (*c_mat)->rows(); ++r) {
+          std::print(
+            "  {:<8} {:<6g} [ ",
+            r,
+            std::get<NumericType>(
+              (*cnt_arr)->get_vec()[static_cast<std::size_t>(r)]
+            )
+          );
+          for(Eigen::Index c = 0; c < (*c_mat)->cols(); ++c) {
+            std::print("{:>9.4f} ", (**c_mat)(r, c));
+          }
+          std::println("]");
+        }
+      }
+    }
+    return RuntimeValue{std::move(out_dict)};
+  }
+
+  // Regression models (lm, glm_binomial, ridge)
+  auto const coef_v = in_dict->get("coefficients");
+  auto const se_v = in_dict->get("standard_errors");
+  auto const* beta_ptr = std::get_if<MatrixType>(&coef_v);
+  auto const* se_ptr = std::get_if<MatrixType>(&se_v);
+  if(!beta_ptr || !se_ptr) {
+    return make_error(
+      ErrorCode::InvalidArgumentType,
+      "summary input dict is not a recognized model (missing 'coefficients')."
+    );
+  }
+
+  auto const& beta = **beta_ptr;
+  auto const& se = **se_ptr;
+  auto const k = beta.rows();
+
+  bool has_intercept{true};
+  if(
+    auto const iv = in_dict->get("intercept");
+    auto const* b = std::get_if<BooleanType>(&iv)
+  ) {
+    has_intercept = *b;
+  }
+
+  auto var_name_for = [&](Eigen::Index j) -> std::string {
+    if(has_intercept) {
+      if(j == 0)
+        return "(Intercept)";
+      auto const idx = static_cast<std::size_t>(j - 1);
+      if(idx < custom_labels.size())
+        return custom_labels[idx];
+      return std::format("x{}", j);
+    }
+    auto const idx = static_cast<std::size_t>(j);
+    if(idx < custom_labels.size())
+      return custom_labels[idx];
+    return std::format("x{}", j + 1);
+  };
+
+  double const alpha = 1.0 - conf_level;
+
+  if(model_type == "glm_binomial") {
+    auto const z_v = in_dict->get("z_stats");
+    auto const p_v = in_dict->get("p_values");
+    auto const or_v = in_dict->get("odds_ratios");
+    auto const* z_ptr = std::get_if<MatrixType>(&z_v);
+    auto const* p_ptr = std::get_if<MatrixType>(&p_v);
+    auto const* or_ptr = std::get_if<MatrixType>(&or_v);
+
+    boost::math::normal_distribution<double, NoThrowPolicy> norm_dist(0.0, 1.0);
+    errno = 0;
+    double const z_crit =
+      boost::math::quantile(boost::math::complement(norm_dist, alpha * 0.5));
+    errno = 0;
+
+    Eigen::MatrixXd conf_low(k, 1);
+    Eigen::MatrixXd conf_high(k, 1);
+    Eigen::MatrixXd or_low(k, 1);
+    Eigen::MatrixXd or_high(k, 1);
+
+    for(Eigen::Index j = 0; j < k; ++j) {
+      double const lo = beta(j, 0) - (z_crit * se(j, 0));
+      double const hi = beta(j, 0) + (z_crit * se(j, 0));
+      conf_low(j, 0) = lo;
+      conf_high(j, 0) = hi;
+      or_low(j, 0) = std::exp(lo);
+      or_high(j, 0) = std::exp(hi);
+    }
+
+    if(show && z_ptr && p_ptr && or_ptr) {
+      double const null_dev =
+        std::get<NumericType>(in_dict->get("null_deviance"));
+      double const res_dev =
+        std::get<NumericType>(in_dict->get("residual_deviance"));
+      double const mcf_r2 =
+        std::get<NumericType>(in_dict->get("pseudo_r_squared"));
+      double const lr_stat = std::get<NumericType>(in_dict->get("lr_stat"));
+      double const lr_p = std::get<NumericType>(in_dict->get("lr_p_value"));
+      double const aic = std::get<NumericType>(in_dict->get("aic"));
+      double const bic = std::get<NumericType>(in_dict->get("bic"));
+      double const iters = std::get<NumericType>(in_dict->get("iterations"));
+
+      std::println("\nGLM (family = binomial, iters = {:g}):", iters);
+      std::println(
+        "  {:<12} {:>10} {:>10} {:>9} {:>10} {:>10} {:>14}",
+        "VARIABLE",
+        "ESTIMATE",
+        "STD.ERR",
+        "Z VALUE",
+        "PR(>|Z|)",
+        "ODDS.RATIO",
+        "95% CI"
+      );
+      for(Eigen::Index j = 0; j < k; ++j) {
+        double const pv = (**p_ptr)(j, 0);
+        std::println(
+          "  {:<12} {:>10.4f} {:>10.4f} {:>9.4f} {:>10.4f} {:>10.4f} [{:>6.2f}, {:>6.2f}] {}",
+          var_name_for(j),
+          beta(j, 0),
+          se(j, 0),
+          (**z_ptr)(j, 0),
+          pv,
+          (**or_ptr)(j, 0),
+          conf_low(j, 0),
+          conf_high(j, 0),
+          sig_stars(pv)
+        );
+      }
+      std::println(
+        "  Null Dev: {:.4f} | Res Dev: {:.4f} | McFadden R^2: {:.4f} | LR chi2: {:.4f} (p = {:.3e}) | AIC: {:.4f} | BIC: {:.4f}",
+        null_dev,
+        res_dev,
+        mcf_r2,
+        lr_stat,
+        lr_p,
+        aic,
+        bic
+      );
+    }
+
+    out_dict->set(
+      "conf_low",
+      RuntimeValue{std::make_shared<Eigen::MatrixXd>(std::move(conf_low))}
+    );
+    out_dict->set(
+      "conf_high",
+      RuntimeValue{std::make_shared<Eigen::MatrixXd>(std::move(conf_high))}
+    );
+    out_dict->set(
+      "or_conf_low",
+      RuntimeValue{std::make_shared<Eigen::MatrixXd>(std::move(or_low))}
+    );
+    out_dict->set(
+      "or_conf_high",
+      RuntimeValue{std::make_shared<Eigen::MatrixXd>(std::move(or_high))}
+    );
+    return RuntimeValue{std::move(out_dict)};
+  }
+
+  // OLS (lm) or Ridge regression
+  double const df_resid = std::get<NumericType>(in_dict->get("df_residual"));
+  double const r2 = std::get<NumericType>(in_dict->get("r_squared"));
+  double const adj_r2 = std::get<NumericType>(in_dict->get("adj_r_squared"));
+
+  boost::math::students_t_distribution<double, NoThrowPolicy> t_dist(df_resid);
+  errno = 0;
+  double const t_crit =
+    boost::math::quantile(boost::math::complement(t_dist, alpha * 0.5));
+  errno = 0;
+
+  Eigen::MatrixXd conf_low(k, 1);
+  Eigen::MatrixXd conf_high(k, 1);
+  for(Eigen::Index j = 0; j < k; ++j) {
+    conf_low(j, 0) = beta(j, 0) - (t_crit * se(j, 0));
+    conf_high(j, 0) = beta(j, 0) + (t_crit * se(j, 0));
+  }
+
+  double dw_stat{0.0};
+  double rmse_val{0.0};
+  double mae_val{0.0};
+  double resid_se{0.0};
+  if(
+    auto const res_v = in_dict->get("residuals");
+    auto const* res_mat = std::get_if<MatrixType>(&res_v)
+  ) {
+    auto const& r_vec = **res_mat;
+    auto const n_obs = r_vec.rows();
+    double const ss_res = r_vec.squaredNorm();
+    rmse_val = std::sqrt(ss_res / static_cast<double>(n_obs));
+    mae_val = r_vec.cwiseAbs().mean();
+    resid_se = (df_resid > 0.0) ? std::sqrt(ss_res / df_resid) : 0.0;
+    double diff_sq{0.0};
+    for(Eigen::Index i = 1; i < n_obs; ++i) {
+      double const d = r_vec(i, 0) - r_vec(i - 1, 0);
+      diff_sq += d * d;
+    }
+    dw_stat = (ss_res > 0.0) ? (diff_sq / ss_res) : 0.0;
+  }
+
+  if(show) {
+    std::println(
+      "\n{} (df = {:.2f}, R^2 = {:.6f}, Adj. R^2 = {:.6f}):",
+      model_type == "ridge" ? "Ridge" : "LM",
+      df_resid,
+      r2,
+      adj_r2
+    );
+    std::println(
+      "  {:<12} {:>11} {:>11} {:>10} {:>11} {:>16}",
+      "VARIABLE",
+      "ESTIMATE",
+      "STD.ERROR",
+      "T VALUE",
+      "PR(>|T|)",
+      "95% CONF.INT"
+    );
+
+    auto const t_v = in_dict->get("t_stats");
+    auto const p_v = in_dict->get("p_values");
+    auto const* t_ptr = std::get_if<MatrixType>(&t_v);
+    auto const* p_ptr = std::get_if<MatrixType>(&p_v);
+
+    for(Eigen::Index j = 0; j < k; ++j) {
+      double const tv = t_ptr ? (**t_ptr)(j, 0)
+                              : (se(j, 0) > 0.0 ? beta(j, 0) / se(j, 0) : 0.0);
+      double const pv =
+        p_ptr ? (**p_ptr)(j, 0)
+              : (2.0 *
+                 boost::math::cdf(boost::math::complement(t_dist, std::abs(tv))));
+      std::println(
+        "  {:<12} {:>11.5f} {:>11.5f} {:>10.4f} {:>11.4e} [{:>6.3f}, {:>6.3f}] {}",
+        var_name_for(j),
+        beta(j, 0),
+        se(j, 0),
+        tv,
+        pv,
+        conf_low(j, 0),
+        conf_high(j, 0),
+        sig_stars(pv)
+      );
+    }
+    if(model_type == "lm") {
+      double const f_stat = std::get<NumericType>(in_dict->get("f_stat"));
+      double const f_pval = std::get<NumericType>(in_dict->get("f_p_value"));
+      double const aic = std::get<NumericType>(in_dict->get("aic"));
+      double const bic = std::get<NumericType>(in_dict->get("bic"));
+      std::println(
+        "  RSE: {:.6f} | DW: {:.6f} | RMSE: {:.6f} | MAE: {:.6f} | F: {:.4f} (p = {:.4e}) | AIC: {:.4f} | BIC: {:.4f}",
+        resid_se,
+        dw_stat,
+        rmse_val,
+        mae_val,
+        f_stat,
+        f_pval,
+        aic,
+        bic
+      );
+    } else {
+      std::println(
+        "  RSE: {:.6f} | DW: {:.6f} | RMSE: {:.6f} | MAE: {:.6f}",
+        resid_se,
+        dw_stat,
+        rmse_val,
+        mae_val
+      );
+    }
+  }
+
+  out_dict->set(
+    "conf_low",
+    RuntimeValue{std::make_shared<Eigen::MatrixXd>(std::move(conf_low))}
+  );
+  out_dict->set(
+    "conf_high",
+    RuntimeValue{std::make_shared<Eigen::MatrixXd>(std::move(conf_high))}
+  );
+  out_dict->set("residual_se", RuntimeValue{resid_se});
+  out_dict->set("durbin_watson", RuntimeValue{dw_stat});
+  out_dict->set("rmse", RuntimeValue{rmse_val});
+  out_dict->set("mae", RuntimeValue{mae_val});
+  return RuntimeValue{std::move(out_dict)};
 }
 
 [[nodiscard]] auto ncol_fn(ArgsMap const& args) -> Expected<RuntimeValue> {
