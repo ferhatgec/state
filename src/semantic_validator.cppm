@@ -898,7 +898,7 @@ class SemanticValidator {
   ) const noexcept -> MaskType {
     if(std::holds_alternative<double>(expr.value))
       return std::to_underlying(TypeFlag::Numeric);
-    if(std::holds_alternative<std::string>(expr.value))
+    if(std::holds_alternative<std::string_view>(expr.value))
       return std::to_underlying(TypeFlag::String);
     return std::to_underlying(TypeFlag::Bool);
   }

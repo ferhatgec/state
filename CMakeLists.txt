@@ -43,23 +43,25 @@ FetchContent_Declare(
 )
 FetchContent_MakeAvailable(eigen boost_math ccssvv)
 
-add_executable(state src/main.cpp)
-target_link_libraries(state PRIVATE Eigen3::Eigen Boost::math ccssvv::ccssvv)
-target_include_directories(state PRIVATE ${boost_math_SOURCE_DIR}/include)
-target_compile_definitions(state PRIVATE BOOST_MATH_STANDALONE)
+option(STATE_BUILD_TESTS "Build the statE unit test suite" ON)
+
+add_library(state_core STATIC)
+target_link_libraries(state_core PUBLIC Eigen3::Eigen Boost::math ccssvv::ccssvv)
+target_include_directories(state_core PUBLIC ${boost_math_SOURCE_DIR}/include)
+target_compile_definitions(state_core PUBLIC BOOST_MATH_STANDALONE)
 
 if(MSVC)
-  target_compile_options(state PRIVATE /arch:AVX2 /EHsc /Zc:preprocessor /bigobj)
+  target_compile_options(state_core PUBLIC /arch:AVX2 /EHsc /Zc:preprocessor /bigobj)
 elseif(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
   target_compile_options(
-    state PRIVATE
+    state_core PUBLIC
     -mavx2
     $<$<NOT:$<CONFIG:Debug>>:-O3 -march=native>
   )
 endif()
 
 target_sources(
-  state PUBLIC FILE_SET CXX_MODULES FILES
+  state_core PUBLIC FILE_SET CXX_MODULES FILES
   src/builtins/cast.cppm
   src/builtins/check.cppm
   src/builtins/functions.cppm
@@ -84,9 +86,49 @@ target_sources(
   src/unparser.cppm
 )
 
+add_executable(state src/main.cpp)
+target_link_libraries(state PRIVATE state_core)
+
 add_custom_command(
   TARGET state POST_BUILD
   COMMAND ${CMAKE_COMMAND} -E copy_directory
   "${CMAKE_CURRENT_SOURCE_DIR}/res"
   "$<TARGET_FILE_DIR:state>"
 )
+
+if(STATE_BUILD_TESTS)
+  enable_testing()
+
+  add_executable(
+    state_tests
+    tests/test_main.cpp
+    tests/test_tokenizer.cpp
+    tests/test_parser_ast.cpp
+    tests/test_unparser_printer.cpp
+    tests/test_semantic_validator.cpp
+    tests/test_interpreter_core.cpp
+    tests/test_builtins_math_cast_check.cpp
+    tests/test_builtins_utils_io.cpp
+    tests/test_builtins_stats.cpp
+    tests/test_builtins_linalg_plot.cpp
+  )
+  target_link_libraries(state_tests PRIVATE state_core)
+  target_include_directories(state_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/tests)
+
+  add_custom_command(
+    TARGET state_tests POST_BUILD
+    COMMAND ${CMAKE_COMMAND} -E copy_directory
+    "${CMAKE_CURRENT_SOURCE_DIR}/res"
+    "$<TARGET_FILE_DIR:state_tests>"
+  )
+
+  add_test(NAME TokenizerTests COMMAND state_tests tokenizer)
+  add_test(NAME ParserAstTests COMMAND state_tests parser)
+  add_test(NAME UnparserPrinterTests COMMAND state_tests unparser)
+  add_test(NAME SemanticValidatorTests COMMAND state_tests validator)
+  add_test(NAME InterpreterCoreTests COMMAND state_tests interpreter)
+  add_test(NAME BuiltinsMathCastCheckTests COMMAND state_tests math_cast_check)
+  add_test(NAME BuiltinsUtilsIoTests COMMAND state_tests utils_io)
+  add_test(NAME BuiltinsStatsTests COMMAND state_tests stats)
+  add_test(NAME BuiltinsLinalgPlotTests COMMAND state_tests linalg_plot)
+endif()

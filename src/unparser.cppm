@@ -173,7 +173,11 @@ class Unparser {
   }
 
   auto operator()(std::string& target_out, ReturnStmt const& stmt) -> void {
-    write_to(target_out, "return {};\n", generate_expr(stmt.value));
+    if(std::holds_alternative<std::monostate>(stmt.value)) {
+      write_to(target_out, "return;\n");
+    } else {
+      write_to(target_out, "return {};\n", generate_expr(stmt.value));
+    }
   }
 
   auto operator()(std::string& target_out, ExprStmt const& stmt) -> void {
@@ -184,12 +188,42 @@ class Unparser {
     return "";
   }
 
+  [[nodiscard]] static auto escape_string(std::string_view s) -> std::string {
+    std::string res{};
+    res.reserve(s.length());
+    for(char const ch : s) {
+      switch(ch) {
+        case '\n':
+          res.append("\\n");
+          break;
+        case '\t':
+          res.append("\\t");
+          break;
+        case '\r':
+          res.append("\\r");
+          break;
+        case '\\':
+          res.append("\\\\");
+          break;
+        case '"':
+          res.append("\\\"");
+          break;
+        default:
+          res.push_back(ch);
+          break;
+      }
+    }
+    return res;
+  }
+
   [[nodiscard]] auto operator()(LiteralExpr const& expr) -> std::string {
     if(std::holds_alternative<double>(expr.value)) {
       return std::format("{:g}", std::get<double>(expr.value));
     }
-    if(std::holds_alternative<std::string>(expr.value)) {
-      return std::format("\"{}\"", std::get<std::string>(expr.value));
+    if(std::holds_alternative<std::string_view>(expr.value)) {
+      return std::format(
+        "\"{}\"", escape_string(std::get<std::string_view>(expr.value))
+      );
     }
     return std::get<bool>(expr.value) ? "true" : "false";
   }
@@ -211,7 +245,10 @@ class Unparser {
 
   [[nodiscard]] auto operator()(std::unique_ptr<UnaryExpr> const& expr)
     -> std::string {
-    return std::format("{}{}", expr->op.spelling, generate_expr(expr->right));
+    if(expr->op.type == TokenType::KwNot) {
+      return std::format("(not {})", generate_expr(expr->right));
+    }
+    return std::format("({}{})", expr->op.spelling, generate_expr(expr->right));
   }
 
   [[nodiscard]] auto operator()(std::unique_ptr<CallExpr> const& expr)

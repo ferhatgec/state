@@ -246,6 +246,15 @@ class Interpreter {
     return source_;
   }
 
+  [[nodiscard]] auto get_pipeline_var(std::string_view name) const noexcept
+    -> RuntimeValue const* {
+    if(auto const it = pipeline_memory_.find(name);
+       it != pipeline_memory_.end()) {
+      return &it->second;
+    }
+    return nullptr;
+  }
+
   [[nodiscard]] auto check_type(
     std::string_view var_name,
     std::uint16_t expected_mask,
@@ -862,7 +871,15 @@ class Interpreter {
   [[nodiscard]] auto evaluate_impl(LiteralExpr const& expr)
     -> Expected<RuntimeValue> {
     return std::visit(
-      [](auto const& v) -> Expected<RuntimeValue> { return RuntimeValue{v}; },
+      [](auto const& v) -> Expected<RuntimeValue> {
+        if constexpr(
+          std::is_same_v<std::decay_t<decltype(v)>, std::string_view>
+        ) {
+          return RuntimeValue{StringType{v}};
+        } else {
+          return RuntimeValue{v};
+        }
+      },
       expr.value
     );
   }

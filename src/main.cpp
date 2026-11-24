@@ -19,7 +19,7 @@ import ccssvv;
 #endif
 
 namespace {
-auto run(std::string_view code) -> void {
+auto run(std::string_view code) -> bool {
   using namespace state;
 
   tokenizer::Tokenizer tokenizer(code);
@@ -31,27 +31,51 @@ auto run(std::string_view code) -> void {
     for(auto const& err : parser.errors()) {
       std::println("{}", err);
     }
-    return;
+    return false;
   }
 
   if(auto val_res = sem_val.validate(ast, code); !val_res) {
     for(auto const& err : val_res.error()) {
       std::println("{}", err);
     }
-    return;
+    return false;
   }
 
   interpreter::Interpreter interpreter{code};
   if(auto res = interpreter.execute(ast); !res) {
     std::println("{}", res.error());
+    return false;
   }
+  return true;
 }
 } // namespace
 
-auto main([[maybe_unused]] int argc, [[maybe_unused]] char* argv[]) -> int {
+auto main(int argc, char* argv[]) -> int {
 #ifdef _WIN32
   SetConsoleOutputCP(CP_UTF8);
+  if(HANDLE const h_out = GetStdHandle(STD_OUTPUT_HANDLE);
+     h_out != INVALID_HANDLE_VALUE) {
+    DWORD mode = 0;
+    if(GetConsoleMode(h_out, &mode)) {
+      SetConsoleMode(h_out, mode | ENABLE_VIRTUAL_TERMINAL_PROCESSING);
+    }
+  }
 #endif
+
+  if(argc > 1) {
+    std::filesystem::path const script_path{argv[1]};
+    std::ifstream ifs{script_path};
+    if(!ifs) {
+      std::println(
+        std::cerr, "error: cannot open script file '{}'.", script_path.string()
+      );
+      return 1;
+    }
+    std::string const script_code{
+      std::istreambuf_iterator<char>{ifs}, std::istreambuf_iterator<char>{}
+    };
+    return run(script_code) ? 0 : 1;
+  }
 
   using namespace ccssvv;
   std::println(

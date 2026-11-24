@@ -20,8 +20,49 @@ struct CallExpr;
 struct LambdaExpr;
 
 struct LiteralExpr {
-  std::variant<double, std::string, bool> value;
+  std::variant<double, std::string_view, bool> value;
 };
+
+[[nodiscard]] inline auto intern_string(std::string&& s) -> std::string_view {
+  static std::unordered_set<std::string, StringHash, std::equal_to<>> pool{};
+  auto const [it, _] = pool.insert(std::move(s));
+  return *it;
+}
+
+[[nodiscard]] inline auto unescape_string(std::string_view s) -> std::string {
+  std::string res{};
+  res.reserve(s.length());
+  for(auto i = 0UZ; i < s.length(); ++i) {
+    if(s[i] == '\\' && i + 1 < s.length()) {
+      switch(s[i + 1]) {
+        case 'n':
+          res.push_back('\n');
+          ++i;
+          continue;
+        case 't':
+          res.push_back('\t');
+          ++i;
+          continue;
+        case 'r':
+          res.push_back('\r');
+          ++i;
+          continue;
+        case '\\':
+          res.push_back('\\');
+          ++i;
+          continue;
+        case '"':
+          res.push_back('"');
+          ++i;
+          continue;
+        default:
+          break;
+      }
+    }
+    res.push_back(s[i]);
+  }
+  return res;
+}
 
 struct VariableExpr {
   std::string_view name;
@@ -485,9 +526,7 @@ class Parser {
         if(s.length() >= 2 && s.front() == '"' && s.back() == '"') {
           s = s.substr(1, s.length() - 2); // strip the surrounding quotes
         }
-        // TODO: std::unordered_set/std::unordered_map and pull std::string_view
-        //       (string interning)
-        return LiteralExpr{std::string(s)};
+        return LiteralExpr{intern_string(unescape_string(s))};
       }
       case TokenType::LitTrue:
         return LiteralExpr{true};

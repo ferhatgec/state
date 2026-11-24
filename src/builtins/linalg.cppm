@@ -263,13 +263,6 @@ export namespace state::builtins::linalg {
   return RuntimeValue{std::move(mat)};
 }
 
-[[nodiscard]] auto mat_copy_fn(ArgsMap const& args) -> Expected<RuntimeValue> {
-  return get_req_typed<MatrixType>(args, "input")
-    .transform([](MatrixType const* mat_ptr) {
-      return RuntimeValue{std::make_shared<Eigen::MatrixXd>(**mat_ptr)};
-    });
-}
-
 [[nodiscard]] auto mat_sub_fn(ArgsMap const& args) -> Expected<RuntimeValue> {
   auto const mat_res = get_req_typed<MatrixType>(args, "input");
   if(!mat_res)
@@ -324,7 +317,11 @@ export namespace state::builtins::linalg {
       ErrorCode::DimensionMismatch, "matrix must be square to compute inverse."
     );
   }
-  return RuntimeValue{std::make_shared<Eigen::MatrixXd>(mat_ptr->inverse())};
+  Eigen::FullPivLU<Eigen::MatrixXd> const lu(*mat_ptr);
+  if(!lu.isInvertible()) {
+    return RuntimeValue{NaType{}};
+  }
+  return RuntimeValue{std::make_shared<Eigen::MatrixXd>(lu.inverse())};
 }
 
 [[nodiscard]] auto matmul_fn(ArgsMap const& args) -> Expected<RuntimeValue> {

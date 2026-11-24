@@ -1756,27 +1756,6 @@ class Registry {
 
         auto const& val = input_it->second;
 
-        auto unescape = [](std::string_view s) {
-          std::string res{};
-          res.reserve(s.length());
-          for(auto i = 0UZ; i < s.length(); ++i) {
-            if(s[i] == '\\' && i + 1 < s.length()) {
-              if(s[i + 1] == 'n') {
-                res.push_back('\n');
-                ++i;
-                continue;
-              }
-              if(s[i + 1] == 't') {
-                res.push_back('\t');
-                ++i;
-                continue;
-              }
-            }
-            res.push_back(s[i]);
-          }
-          return res;
-        };
-
         if(auto const* str_val = std::get_if<StringType>(&val)) {
           if(auto const fmt_it = args.find("formats"); fmt_it != args.end()) {
             auto const* formats_arr = std::get_if<ArrayType>(&fmt_it->second);
@@ -1786,7 +1765,7 @@ class Registry {
                 "argument 'formats' in print() must be an array."
               );
             }
-            auto const fmt_str = unescape(*str_val);
+            auto const& fmt_str = *str_val;
             auto const& vec = (*formats_arr)->get_vec();
 
             std::string result{};
@@ -1806,7 +1785,7 @@ class Registry {
             std::println("{}", result);
             return RuntimeValue{NaType{}};
           }
-          std::println("{}", unescape(*str_val));
+          std::println("{}", *str_val);
           return RuntimeValue{NaType{}};
         }
 

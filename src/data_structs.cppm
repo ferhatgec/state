@@ -2,6 +2,8 @@
 // Copyright (c) 2026 Ferhat Geçdoğan.
 // This file is part of statE.
 //
+module;
+#include <Eigen/Core>
 export module state:data_structs;
 
 import std;
@@ -12,6 +14,7 @@ using namespace state::runtime_value;
 
 export namespace state::data_structs {
 [[nodiscard]] auto to_string(RuntimeValue const& val) -> std::string;
+[[nodiscard]] auto clone_value(RuntimeValue const& val) -> RuntimeValue;
 
 class DataFrame {
   struct Storage {
@@ -38,7 +41,17 @@ class DataFrame {
       : data_(std::move(d)), lazy_filters_(std::move(filters)) {}
 
   [[nodiscard]] auto clone() const -> std::shared_ptr<DataFrame> {
-    auto new_storage = std::make_shared<Storage>(*data_);
+    auto new_storage = std::make_shared<Storage>();
+    new_storage->column_names = data_->column_names;
+    new_storage->row_count = data_->row_count;
+    for(auto const& [col_name, col_vec] : data_->columns) {
+      std::vector<RuntimeValue> cloned_col;
+      cloned_col.reserve(col_vec.size());
+      for(auto const& elem : col_vec) {
+        cloned_col.push_back(clone_value(elem));
+      }
+      new_storage->columns.emplace(col_name, std::move(cloned_col));
+    }
     return std::make_shared<DataFrame>(std::move(new_storage), lazy_filters_);
   }
 
@@ -385,7 +398,11 @@ class Dict {
   // clang-format on
  public:
   [[nodiscard]] auto clone() const -> std::shared_ptr<Dict> {
-    return std::make_shared<Dict>(*this);
+    auto res = std::make_shared<Dict>();
+    for(auto const& [k, v] : data_) {
+      res->set(k, clone_value(v));
+    }
+    return res;
   }
 
   auto set(std::string const& key, RuntimeValue val) -> void {
@@ -443,7 +460,12 @@ class Array {
       : elements_{std::move(elems)} {}
 
   [[nodiscard]] auto clone() const -> std::shared_ptr<Array> {
-    return std::make_shared<Array>(*this);
+    std::vector<RuntimeValue> cloned;
+    cloned.reserve(elements_.size());
+    for(auto const& elem : elements_) {
+      cloned.push_back(clone_value(elem));
+    }
+    return std::make_shared<Array>(std::move(cloned));
   }
 
   auto push(RuntimeValue val) -> void { elements_.push_back(std::move(val)); }
@@ -538,6 +560,26 @@ class Array {
         return std::format("<func: {}>", arg->name());
       } else {
         return "[Object]";
+      }
+    },
+    val
+  );
+}
+
+[[nodiscard]] auto clone_value(RuntimeValue const& val) -> RuntimeValue {
+  return std::visit(
+    []<typename T0>(T0 const& v) -> RuntimeValue {
+      using T = std::decay_t<T0>;
+      if constexpr(
+        std::is_same_v<T, DataFrameType> || std::is_same_v<T, DictType> ||
+        std::is_same_v<T, ArrayType>
+      ) {
+        return v ? RuntimeValue{v->clone()} : RuntimeValue{v};
+      } else if constexpr(std::is_same_v<T, MatrixType>) {
+        return v ? RuntimeValue{std::make_shared<Eigen::MatrixXd>(*v)}
+                 : RuntimeValue{v};
+      } else {
+        return RuntimeValue{v};
       }
     },
     val
