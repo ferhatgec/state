@@ -222,6 +222,12 @@ class BrailleCanvas {
   return out;
 }
 
+[[nodiscard]] auto svg_title_size(std::string_view title, double w) noexcept
+  -> double {
+  auto const approx_chars = std::max(1.0, static_cast<double>(title.size()));
+  return std::clamp((w - 48.0) / (approx_chars * 0.56), 12.5, 18.5);
+}
+
 [[nodiscard]] auto extract_clean_nums(
   ArgsMap const& args,
   std::string_view primary_key,
@@ -464,16 +470,17 @@ export namespace state::builtins::plot {
       "width=\"{}\" height=\"{}\">\n"
       "  <rect width=\"100%\" height=\"100%\" fill=\"#ffffff\" rx=\"8\"/>\n"
       "  <text x=\"{}\" y=\"32\" text-anchor=\"middle\" "
-      "font-family=\"monospace\" font-size=\"18\" font-weight=\"bold\" "
+      "font-family=\"Segoe UI, Arial, sans-serif\" font-size=\"{:.1f}\" font-weight=\"bold\" "
       "fill=\"#111111\">{}</text>\n"
-      "  <text x=\"{}\" y=\"50\" text-anchor=\"middle\" "
-      "font-family=\"monospace\" font-size=\"12\" fill=\"#64748b\">n = {} | "
+      "  <text x=\"{}\" y=\"52\" text-anchor=\"middle\" "
+      "font-family=\"Segoe UI, Arial, sans-serif\" font-size=\"13\" fill=\"#475569\">n = {} | "
       "mean = {:.2f} | sd = {:.2f}</text>\n",
       W,
       H,
       W,
       H,
       W * 0.5,
+      svg_title_size(*title_res, W),
       xml_escape(*title_res),
       W * 0.5,
       nums.size(),
@@ -490,8 +497,8 @@ export namespace state::builtins::plot {
         "  <line x1=\"{}\" y1=\"{:.1f}\" x2=\"{}\" y2=\"{:.1f}\" "
         "stroke=\"#e2e8f0\" stroke-dasharray=\"4,4\"/>\n"
         "  <text x=\"{}\" y=\"{:.1f}\" text-anchor=\"end\" "
-        "font-family=\"monospace\" font-size=\"11\" "
-        "fill=\"#64748b\">{:.1f}</text>\n",
+        "font-family=\"Segoe UI, Arial, sans-serif\" font-size=\"13\" "
+        "fill=\"#475569\">{:.1f}</text>\n",
         pad_l,
         y,
         W - pad_r,
@@ -737,11 +744,11 @@ export namespace state::builtins::plot {
 
   if(!file_res->empty()) {
     constexpr double W{800.0};
-    constexpr double H{500.0};
+    constexpr double H{515.0};
     constexpr double pad_l{75.0};
     constexpr double pad_r{40.0};
-    constexpr double pad_t{60.0};
-    constexpr double pad_b{65.0};
+    constexpr double pad_t{72.0};
+    constexpr double pad_b{68.0};
     constexpr double plot_w{W - pad_l - pad_r};
     constexpr double plot_h{H - pad_t - pad_b};
 
@@ -760,16 +767,27 @@ export namespace state::builtins::plot {
       "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 {} {}\" "
       "width=\"{}\" height=\"{}\">\n"
       "  <rect width=\"100%\" height=\"100%\" fill=\"#ffffff\" rx=\"8\"/>\n"
-      "  <text x=\"{}\" y=\"34\" text-anchor=\"middle\" "
-      "font-family=\"monospace\" font-size=\"18\" font-weight=\"bold\" "
+      "  <text x=\"{}\" y=\"32\" text-anchor=\"middle\" "
+      "font-family=\"Segoe UI, Arial, sans-serif\" font-size=\"{:.1f}\" font-weight=\"bold\" "
       "fill=\"#111111\">{}</text>\n",
       W,
       H,
       W,
       H,
       W * 0.5,
+      svg_title_size(*title_res, W),
       xml_escape(*title_res)
     );
+    if(!sub_text.empty()) {
+      std::format_to(
+        out,
+        "  <text x=\"{}\" y=\"54\" text-anchor=\"middle\" "
+        "font-family=\"Segoe UI, Arial, sans-serif\" font-size=\"13\" font-weight=\"bold\" "
+        "fill=\"#dc2626\">{}</text>\n",
+        W * 0.5,
+        xml_escape(sub_text)
+      );
+    }
 
     for(int g{0}; g <= 4; ++g) {
       auto const frac = static_cast<double>(g) / 4.0;
@@ -784,11 +802,11 @@ export namespace state::builtins::plot {
         "  <line x1=\"{:.1f}\" y1=\"{}\" x2=\"{:.1f}\" y2=\"{}\" "
         "stroke=\"#f1f5f9\"/>\n"
         "  <text x=\"{}\" y=\"{:.1f}\" text-anchor=\"end\" "
-        "font-family=\"monospace\" font-size=\"11\" "
-        "fill=\"#64748b\">{:.2f}</text>\n"
+        "font-family=\"Segoe UI, Arial, sans-serif\" font-size=\"13\" "
+        "fill=\"#475569\">{:.2f}</text>\n"
         "  <text x=\"{:.1f}\" y=\"{}\" text-anchor=\"middle\" "
-        "font-family=\"monospace\" font-size=\"11\" "
-        "fill=\"#64748b\">{:.2f}</text>\n",
+        "font-family=\"Segoe UI, Arial, sans-serif\" font-size=\"13\" "
+        "fill=\"#475569\">{:.2f}</text>\n",
         pad_l,
         gy,
         W - pad_r,
@@ -801,7 +819,7 @@ export namespace state::builtins::plot {
         gy + 4.0,
         y_val,
         gx,
-        pad_t + plot_h + 20.0,
+        pad_t + plot_h + 22.0,
         x_val
       );
     }
@@ -812,17 +830,11 @@ export namespace state::builtins::plot {
       std::format_to(
         out,
         "  <line x1=\"{:.1f}\" y1=\"{:.1f}\" x2=\"{:.1f}\" y2=\"{:.1f}\" "
-        "stroke=\"#ff3b30\" stroke-width=\"2.5\" stroke-dasharray=\"6,4\"/>\n"
-        "  <text x=\"{}\" y=\"{}\" text-anchor=\"end\" "
-        "font-family=\"monospace\" font-size=\"12\" "
-        "fill=\"#ff3b30\">{}</text>\n",
+        "stroke=\"#ff3b30\" stroke-width=\"2.5\" stroke-dasharray=\"6,4\"/>\n",
         map_x(x_min),
         map_y(y1),
         map_x(x_max),
-        map_y(y2),
-        W - pad_r - 6.0,
-        pad_t + 18.0,
-        xml_escape(sub_text)
+        map_y(y2)
       );
     }
 
@@ -849,11 +861,11 @@ export namespace state::builtins::plot {
       "  <line x1=\"{}\" y1=\"{}\" x2=\"{}\" y2=\"{}\" stroke=\"#111111\" "
       "stroke-width=\"2\"/>\n"
       "  <text x=\"{}\" y=\"{}\" text-anchor=\"middle\" "
-      "font-family=\"monospace\" font-size=\"13\" font-weight=\"bold\" "
+      "font-family=\"Segoe UI, Arial, sans-serif\" font-size=\"15\" font-weight=\"bold\" "
       "fill=\"#111111\">{}</text>\n"
-      "  <text x=\"22\" y=\"{}\" text-anchor=\"middle\" "
-      "font-family=\"monospace\" font-size=\"13\" font-weight=\"bold\" "
-      "fill=\"#111111\" transform=\"rotate(-90 22 {})\">{}</text>\n"
+      "  <text x=\"20\" y=\"{}\" text-anchor=\"middle\" "
+      "font-family=\"Segoe UI, Arial, sans-serif\" font-size=\"15\" font-weight=\"bold\" "
+      "fill=\"#111111\" transform=\"rotate(-90 20 {})\">{}</text>\n"
       "</svg>\n",
       pad_l,
       pad_t,
@@ -1263,13 +1275,14 @@ export namespace state::builtins::plot {
       "width=\"{}\" height=\"{}\">\n"
       "  <rect width=\"100%\" height=\"100%\" fill=\"#ffffff\" rx=\"8\"/>\n"
       "  <text x=\"{}\" y=\"34\" text-anchor=\"middle\" "
-      "font-family=\"monospace\" font-size=\"18\" font-weight=\"bold\" "
+      "font-family=\"Segoe UI, Arial, sans-serif\" font-size=\"{:.1f}\" font-weight=\"bold\" "
       "fill=\"#111111\">{}</text>\n",
       W,
       H,
       W,
       H,
       W * 0.5,
+      svg_title_size(*title_res, W),
       xml_escape(*title_res)
     );
 
@@ -1281,8 +1294,8 @@ export namespace state::builtins::plot {
         "  <line x1=\"{}\" y1=\"{:.1f}\" x2=\"{}\" y2=\"{:.1f}\" "
         "stroke=\"#e2e8f0\" stroke-dasharray=\"4,4\"/>\n"
         "  <text x=\"{}\" y=\"{:.1f}\" text-anchor=\"end\" "
-        "font-family=\"monospace\" font-size=\"11\" "
-        "fill=\"#64748b\">{:.1f}</text>\n",
+        "font-family=\"Segoe UI, Arial, sans-serif\" font-size=\"13\" "
+        "fill=\"#475569\">{:.1f}</text>\n",
         pad_l,
         gy,
         W - pad_r,
@@ -1305,10 +1318,10 @@ export namespace state::builtins::plot {
         "  <rect x=\"{:.1f}\" y=\"{:.1f}\" width=\"{:.1f}\" height=\"{:.1f}\" "
         "fill=\"#ff3b30\" rx=\"3\"/>\n"
         "  <text x=\"{:.1f}\" y=\"{:.1f}\" text-anchor=\"middle\" "
-        "font-family=\"monospace\" font-size=\"11\" "
-        "fill=\"#111111\">{:g}</text>\n"
+        "font-family=\"Segoe UI, Arial, sans-serif\" font-size=\"13\" font-weight=\"bold\" "
+        "fill=\"#111111\">{:.2f}</text>\n"
         "  <text x=\"{:.1f}\" y=\"{:.1f}\" text-anchor=\"middle\" "
-        "font-family=\"monospace\" font-size=\"12\" font-weight=\"bold\" "
+        "font-family=\"Segoe UI, Arial, sans-serif\" font-size=\"13\" font-weight=\"bold\" "
         "fill=\"#334155\">{}</text>\n",
         bx,
         by,
@@ -1550,11 +1563,11 @@ export namespace state::builtins::plot {
     }
 
     if(!file_res->empty()) {
-      constexpr double W{820.0};
+      constexpr double W{860.0};
       auto const n_grp = static_cast<double>(stats.size());
-      double const H{110.0 + (n_grp * 65.0)};
-      constexpr double pad_l{130.0};
-      constexpr double pad_r{60.0};
+      double const H{140.0 + (n_grp * 65.0)};
+      constexpr double pad_l{190.0};
+      constexpr double pad_r{50.0};
       constexpr double plot_w{W - pad_l - pad_r};
       auto map_x = [&](double v) {
         return pad_l + (((v - global_min) / g_span) * plot_w);
@@ -1569,24 +1582,46 @@ export namespace state::builtins::plot {
         "width=\"{}\" height=\"{}\">\n"
         "  <rect width=\"100%\" height=\"100%\" fill=\"#ffffff\" rx=\"8\"/>\n"
         "  <text x=\"{}\" y=\"36\" text-anchor=\"middle\" "
-        "font-family=\"monospace\" font-size=\"18\" font-weight=\"bold\" "
+        "font-family=\"Segoe UI, Arial, sans-serif\" font-size=\"{:.1f}\" font-weight=\"bold\" "
         "fill=\"#111111\">{}</text>\n",
         W,
         H,
         W,
         H,
         W * 0.5,
+        svg_title_size(*title_res, W),
         xml_escape(*title_res)
       );
 
+      double const axis_y = 65.0 + (n_grp * 65.0);
+      for(int g{0}; g <= 4; ++g) {
+        double const frac = static_cast<double>(g) / 4.0;
+        double const gx = pad_l + (frac * plot_w);
+        double const gv = clean_zero(global_min + (frac * g_span));
+        std::format_to(
+          out,
+          "  <line x1=\"{:.1f}\" y1=\"55\" x2=\"{:.1f}\" y2=\"{:.1f}\" "
+          "stroke=\"#e2e8f0\" stroke-dasharray=\"4,4\"/>\n"
+          "  <text x=\"{:.1f}\" y=\"{:.1f}\" text-anchor=\"middle\" "
+          "font-family=\"Segoe UI, Arial, sans-serif\" font-size=\"13\" "
+          "fill=\"#475569\">{:.1f}</text>\n",
+          gx,
+          gx,
+          axis_y,
+          gx,
+          axis_y + 22.0,
+          gv
+        );
+      }
+
       for(auto i = 0UZ; i < stats.size(); ++i) {
         auto const& st = stats[i];
-        double const cy = 80.0 + (static_cast<double>(i) * 65.0);
+        double const cy = 85.0 + (static_cast<double>(i) * 65.0);
         std::string_view hex = SVG_PALETTE[i % SVG_PALETTE.size()];
         std::format_to(
           out,
           "  <text x=\"{}\" y=\"{:.1f}\" text-anchor=\"end\" "
-          "font-family=\"monospace\" font-size=\"13\" font-weight=\"bold\" "
+          "font-family=\"Segoe UI, Arial, sans-serif\" font-size=\"14\" font-weight=\"bold\" "
           "fill=\"#1e293b\">{}</text>\n"
           "  <line x1=\"{:.1f}\" y1=\"{:.1f}\" x2=\"{:.1f}\" y2=\"{:.1f}\" "
           "stroke=\"#334155\" stroke-width=\"2\"/>\n"
@@ -1599,7 +1634,7 @@ export namespace state::builtins::plot {
           "  <line x1=\"{:.1f}\" y1=\"{:.1f}\" x2=\"{:.1f}\" y2=\"{:.1f}\" "
           "stroke=\"#ff3b30\" stroke-width=\"3\"/>\n"
           "  <circle cx=\"{:.1f}\" cy=\"{:.1f}\" r=\"4\" fill=\"#111111\"/>\n",
-          pad_l - 14.0,
+          pad_l - 12.0,
           cy + 5.0,
           xml_escape(st.name),
           map_x(st.v_min),
@@ -1627,7 +1662,16 @@ export namespace state::builtins::plot {
           cy
         );
       }
-      std::format_to(out, "</svg>\n");
+      std::format_to(
+        out,
+        "  <line x1=\"{:.1f}\" y1=\"{:.1f}\" x2=\"{:.1f}\" y2=\"{:.1f}\" "
+        "stroke=\"#111111\" stroke-width=\"2\"/>\n"
+        "</svg>\n",
+        pad_l,
+        axis_y,
+        W - pad_r,
+        axis_y
+      );
       if(auto res = write_svg_file(*file_res, svg); !res)
         return std::unexpected(std::move(res.error()));
     }
@@ -1914,10 +1958,10 @@ export namespace state::builtins::plot {
   }
 
   if(!file_res->empty()) {
-    constexpr double W{720.0};
-    constexpr double H{640.0};
+    constexpr double W{760.0};
+    constexpr double H{650.0};
     constexpr double pad_l{120.0};
-    constexpr double pad_r{50.0};
+    constexpr double pad_r{40.0};
     constexpr double pad_t{70.0};
     constexpr double pad_b{80.0};
     constexpr double plot_w{W - pad_l - pad_r};
@@ -1934,13 +1978,14 @@ export namespace state::builtins::plot {
       "width=\"{}\" height=\"{}\">\n"
       "  <rect width=\"100%\" height=\"100%\" fill=\"#ffffff\" rx=\"8\"/>\n"
       "  <text x=\"{}\" y=\"36\" text-anchor=\"middle\" "
-      "font-family=\"monospace\" font-size=\"18\" font-weight=\"bold\" "
+      "font-family=\"Segoe UI, Arial, sans-serif\" font-size=\"{:.1f}\" font-weight=\"bold\" "
       "fill=\"#111111\">{}</text>\n",
       W,
       H,
       W,
       H,
       W * 0.5,
+      svg_title_size(*title_res, W),
       xml_escape(*title_res)
     );
 
@@ -1953,7 +1998,7 @@ export namespace state::builtins::plot {
       std::format_to(
         out,
         "  <text x=\"{:.1f}\" y=\"{:.1f}\" text-anchor=\"end\" "
-        "font-family=\"monospace\" font-size=\"12\" font-weight=\"bold\" "
+        "font-family=\"Segoe UI, Arial, sans-serif\" font-size=\"13\" font-weight=\"bold\" "
         "fill=\"#1e293b\">{}</text>\n",
         pad_l - 10.0,
         cy + (cell_h * 0.5) + 4.0,
@@ -2037,6 +2082,16 @@ export namespace state::builtins::plot {
   if(!color_res)
     return std::unexpected(std::move(color_res.error()));
 
+  auto const xlab_res =
+    get_opt_typed<StringType>(args, "xlabel", "Theoretical Quantiles (Z)");
+  if(!xlab_res)
+    return std::unexpected(std::move(xlab_res.error()));
+  auto const ylab_res = get_opt_typed<StringType>(
+    args, "ylabel", "Standardized Sample Quantiles"
+  );
+  if(!ylab_res)
+    return std::unexpected(std::move(ylab_res.error()));
+
   auto const n = sample.size();
   auto const n_d = static_cast<double>(n);
   double const mean{std::accumulate(sample.begin(), sample.end(), 0.0) / n_d};
@@ -2060,10 +2115,8 @@ export namespace state::builtins::plot {
   scatter_args["x"] = RuntimeValue{std::move(theo_arr)};
   scatter_args["y"] = RuntimeValue{std::move(samp_arr)};
   scatter_args["title"] = RuntimeValue{*title_res};
-  scatter_args["xlabel"] =
-    RuntimeValue{StringType{"Theoretical Quantiles (Z)"}};
-  scatter_args["ylabel"] =
-    RuntimeValue{StringType{"Standardized Sample Quantiles"}};
+  scatter_args["xlabel"] = RuntimeValue{*xlab_res};
+  scatter_args["ylabel"] = RuntimeValue{*ylab_res};
   scatter_args["trendline"] = RuntimeValue{true};
   scatter_args["file"] = RuntimeValue{*file_res};
   scatter_args["show"] = RuntimeValue{*show_res};
@@ -2081,6 +2134,19 @@ export namespace state::builtins::plot {
     get_opt_typed<StringType>(args, "title", "Residuals vs Fitted");
   if(!title_res)
     return std::unexpected(std::move(title_res.error()));
+  auto const xlab_res =
+    get_opt_typed<StringType>(args, "xlabel", "Fitted Values (Y_hat)");
+  if(!xlab_res)
+    return std::unexpected(std::move(xlab_res.error()));
+  auto const ylab_res =
+    get_opt_typed<StringType>(args, "ylabel", "Residuals (e)");
+  if(!ylab_res)
+    return std::unexpected(std::move(ylab_res.error()));
+  auto const sub_res = get_opt_typed<StringType>(
+    args, "subtitle", "Zero-Error Reference Line: e = 0.00"
+  );
+  if(!sub_res)
+    return std::unexpected(std::move(sub_res.error()));
   auto const file_res = get_opt_typed<StringType>(args, "file", "");
   if(!file_res)
     return std::unexpected(std::move(file_res.error()));
@@ -2115,10 +2181,9 @@ export namespace state::builtins::plot {
   scatter_args["x"] = RuntimeValue{std::move(fit_arr)};
   scatter_args["y"] = RuntimeValue{std::move(res_arr)};
   scatter_args["title"] = RuntimeValue{*title_res};
-  scatter_args["xlabel"] = RuntimeValue{StringType{"Fitted Values (Y_hat)"}};
-  scatter_args["ylabel"] = RuntimeValue{StringType{"Residuals (e)"}};
-  scatter_args["subtitle"] =
-    RuntimeValue{StringType{"Zero-Error Reference Line: e = 0.00"}};
+  scatter_args["xlabel"] = RuntimeValue{*xlab_res};
+  scatter_args["ylabel"] = RuntimeValue{*ylab_res};
+  scatter_args["subtitle"] = RuntimeValue{*sub_res};
   scatter_args["trendline"] = RuntimeValue{true};
   scatter_args["file"] = RuntimeValue{*file_res};
   scatter_args["show"] = RuntimeValue{*show_res};
@@ -2136,6 +2201,15 @@ export namespace state::builtins::plot {
   auto const title_res = get_opt_typed<StringType>(args, "title", "ROC Curve");
   if(!title_res)
     return std::unexpected(std::move(title_res.error()));
+  auto const xlab_res = get_opt_typed<StringType>(
+    args, "xlabel", "1 - Specificity (FPR)"
+  );
+  if(!xlab_res)
+    return std::unexpected(std::move(xlab_res.error()));
+  auto const ylab_res =
+    get_opt_typed<StringType>(args, "ylabel", "Sensitivity (TPR)");
+  if(!ylab_res)
+    return std::unexpected(std::move(ylab_res.error()));
   auto const file_res = get_opt_typed<StringType>(args, "file", "");
   if(!file_res)
     return std::unexpected(std::move(file_res.error()));
@@ -2268,12 +2342,12 @@ export namespace state::builtins::plot {
   }
 
   if(!file_res->empty()) {
-    constexpr double W{680.0};
-    constexpr double H{560.0};
-    constexpr double pad_l{80.0};
-    constexpr double pad_r{50.0};
-    constexpr double pad_t{80.0};
-    constexpr double pad_b{70.0};
+    constexpr double W{780.0};
+    constexpr double H{540.0};
+    constexpr double pad_l{85.0};
+    constexpr double pad_r{45.0};
+    constexpr double pad_t{78.0};
+    constexpr double pad_b{75.0};
     constexpr double plot_w{W - pad_l - pad_r};
     constexpr double plot_h{H - pad_t - pad_b};
 
@@ -2281,28 +2355,64 @@ export namespace state::builtins::plot {
     auto map_y = [&](double y) { return (pad_t + plot_h) - (y * plot_h); };
 
     std::string svg{};
-    svg.reserve(4096);
+    svg.reserve(6144);
     auto out = std::back_inserter(svg);
     std::format_to(
       out,
       "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 {} {}\" "
       "width=\"{}\" height=\"{}\">\n"
       "  <rect width=\"100%\" height=\"100%\" fill=\"#ffffff\" rx=\"8\"/>\n"
-      "  <text x=\"{}\" y=\"34\" text-anchor=\"middle\" "
-      "font-family=\"monospace\" font-size=\"18\" font-weight=\"bold\" "
+      "  <text x=\"{}\" y=\"32\" text-anchor=\"middle\" "
+      "font-family=\"Segoe UI, Arial, sans-serif\" font-size=\"{:.1f}\" font-weight=\"bold\" "
       "fill=\"#111111\">{}</text>\n"
-      "  <text x=\"{}\" y=\"56\" text-anchor=\"middle\" "
-      "font-family=\"monospace\" font-size=\"13\" fill=\"#475569\">{}</text>\n"
-      "  <line x1=\"{:.1f}\" y1=\"{:.1f}\" x2=\"{:.1f}\" y2=\"{:.1f}\" "
-      "stroke=\"#94a3b8\" stroke-width=\"2\" stroke-dasharray=\"6,4\"/>\n",
+      "  <text x=\"{}\" y=\"54\" text-anchor=\"middle\" "
+      "font-family=\"Segoe UI, Arial, sans-serif\" font-size=\"13\" fill=\"#475569\">{}</text>\n",
       W,
       H,
       W,
       H,
       W * 0.5,
+      svg_title_size(*title_res, W),
       xml_escape(*title_res),
       W * 0.5,
-      xml_escape(sub_text),
+      xml_escape(sub_text)
+    );
+
+    for(int g{0}; g <= 4; ++g) {
+      double const frac = static_cast<double>(g) / 4.0;
+      double const gx = map_x(frac);
+      double const gy = map_y(frac);
+      std::format_to(
+        out,
+        "  <line x1=\"{}\" y1=\"{:.1f}\" x2=\"{}\" y2=\"{:.1f}\" "
+        "stroke=\"#e2e8f0\" stroke-dasharray=\"4,4\"/>\n"
+        "  <line x1=\"{:.1f}\" y1=\"{}\" x2=\"{:.1f}\" y2=\"{}\" "
+        "stroke=\"#f1f5f9\"/>\n"
+        "  <text x=\"{}\" y=\"{:.1f}\" text-anchor=\"end\" "
+        "font-family=\"Segoe UI, Arial, sans-serif\" font-size=\"13\" fill=\"#475569\">{:.2f}</text>\n"
+        "  <text x=\"{:.1f}\" y=\"{}\" text-anchor=\"middle\" "
+        "font-family=\"Segoe UI, Arial, sans-serif\" font-size=\"13\" fill=\"#475569\">{:.2f}</text>\n",
+        pad_l,
+        gy,
+        W - pad_r,
+        gy,
+        gx,
+        pad_t,
+        gx,
+        pad_t + plot_h,
+        pad_l - 8.0,
+        gy + 4.0,
+        frac,
+        gx,
+        pad_t + plot_h + 22.0,
+        frac
+      );
+    }
+
+    std::format_to(
+      out,
+      "  <line x1=\"{:.1f}\" y1=\"{:.1f}\" x2=\"{:.1f}\" y2=\"{:.1f}\" "
+      "stroke=\"#94a3b8\" stroke-width=\"2\" stroke-dasharray=\"6,4\"/>\n",
       map_x(0.0),
       map_y(0.0),
       map_x(1.0),
@@ -2324,6 +2434,12 @@ export namespace state::builtins::plot {
       "stroke-width=\"2\"/>\n"
       "  <line x1=\"{}\" y1=\"{}\" x2=\"{}\" y2=\"{}\" stroke=\"#111111\" "
       "stroke-width=\"2\"/>\n"
+      "  <text x=\"{}\" y=\"{}\" text-anchor=\"middle\" "
+      "font-family=\"Segoe UI, Arial, sans-serif\" font-size=\"15\" font-weight=\"bold\" "
+      "fill=\"#111111\">{}</text>\n"
+      "  <text x=\"22\" y=\"{}\" text-anchor=\"middle\" "
+      "font-family=\"Segoe UI, Arial, sans-serif\" font-size=\"15\" font-weight=\"bold\" "
+      "fill=\"#111111\" transform=\"rotate(-90 22 {})\">{}</text>\n"
       "</svg>\n",
       poly_pts,
       map_x(best_fpr),
@@ -2335,7 +2451,13 @@ export namespace state::builtins::plot {
       pad_l,
       pad_t + plot_h,
       W - pad_r,
-      pad_t + plot_h
+      pad_t + plot_h,
+      pad_l + (plot_w * 0.5),
+      H - 16.0,
+      xml_escape(*xlab_res),
+      pad_t + (plot_h * 0.5),
+      pad_t + (plot_h * 0.5),
+      xml_escape(*ylab_res)
     );
 
     if(auto res = write_svg_file(*file_res, svg); !res)

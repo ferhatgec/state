@@ -490,13 +490,63 @@ export namespace state::builtins::linalg {
   Eigen::MatrixXd xt_x_inv =
     (x.transpose() * x).completeOrthogonalDecomposition().pseudoInverse();
   double const s_squared = ss_res / df_resid;
+  Eigen::MatrixXd vcov_mat = s_squared * xt_x_inv;
   Eigen::MatrixXd se_beta =
-    (s_squared * xt_x_inv).diagonal().cwiseMax(0.0).cwiseSqrt();
+    vcov_mat.diagonal().cwiseMax(0.0).cwiseSqrt();
+
+  double df_infer = df_resid;
+  double n_clusters_d{0.0};
+  if(
+    auto const cl_it = args.find("cluster");
+    cl_it != args.end() && !std::holds_alternative<NaType>(cl_it->second)
+  ) {
+    auto const* cl_arr = std::get_if<ArrayType>(&cl_it->second);
+    if(!cl_arr || static_cast<Eigen::Index>((*cl_arr)->get_vec().size()) != n) {
+      return make_error(
+        ErrorCode::DimensionMismatch,
+        "lm 'cluster' must be an array matching row count ({}).",
+        n
+      );
+    }
+    auto const& c_vec = (*cl_arr)->get_vec();
+    std::unordered_map<std::string, std::size_t> cl_map{};
+    std::vector<Eigen::VectorXd> cl_scores{};
+    for(Eigen::Index i = 0; i < n; ++i) {
+      std::string const key =
+        state::data_structs::to_string(c_vec[static_cast<std::size_t>(i)]);
+      auto it = cl_map.find(key);
+      if(it == cl_map.end()) {
+        it = cl_map.emplace(key, cl_scores.size()).first;
+        cl_scores.emplace_back(Eigen::VectorXd::Zero(k));
+      }
+      cl_scores[it->second].noalias() +=
+        x.row(i).transpose() * residuals(i, 0);
+    }
+    auto const g_cnt = cl_scores.size();
+    if(g_cnt < 2UZ) {
+      return make_error(
+        ErrorCode::DimensionMismatch,
+        "lm 'cluster' requires at least 2 distinct clusters (got {}).",
+        g_cnt
+      );
+    }
+    Eigen::MatrixXd meat = Eigen::MatrixXd::Zero(k, k);
+    for(auto const& s_g : cl_scores) {
+      meat.noalias() += s_g * s_g.transpose();
+    }
+    auto const g_d = static_cast<double>(g_cnt);
+    double const cr1_scale =
+      (g_d / (g_d - 1.0)) * ((n_d - 1.0) / df_resid);
+    vcov_mat = cr1_scale * (xt_x_inv * meat * xt_x_inv);
+    se_beta = vcov_mat.diagonal().cwiseMax(0.0).cwiseSqrt();
+    df_infer = g_d - 1.0;
+    n_clusters_d = g_d;
+  }
 
   // t-statistics and two-sided p-values for each coefficient
   Eigen::MatrixXd t_stats(k, 1);
   Eigen::MatrixXd p_values(k, 1);
-  boost::math::students_t_distribution<double, NoThrowPolicy> t_dist(df_resid);
+  boost::math::students_t_distribution<double, NoThrowPolicy> t_dist(df_infer);
 
   for(Eigen::Index j = 0; j < k; ++j) {
     double const se = se_beta(j, 0);
@@ -551,6 +601,10 @@ export namespace state::builtins::linalg {
     RuntimeValue{std::make_shared<Eigen::MatrixXd>(std::move(se_beta))}
   );
   result->set(
+    "vcov",
+    RuntimeValue{std::make_shared<Eigen::MatrixXd>(std::move(vcov_mat))}
+  );
+  result->set(
     "t_stats",
     RuntimeValue{std::make_shared<Eigen::MatrixXd>(std::move(t_stats))}
   );
@@ -572,6 +626,10 @@ export namespace state::builtins::linalg {
   result->set("aic", RuntimeValue{aic});
   result->set("bic", RuntimeValue{bic});
   result->set("df_residual", RuntimeValue{df_resid});
+  result->set("df_inference", RuntimeValue{df_infer});
+  if(n_clusters_d > 0.0) {
+    result->set("n_clusters", RuntimeValue{n_clusters_d});
+  }
   result->set("intercept", RuntimeValue{BooleanType{intercept}});
   return RuntimeValue{std::move(result)};
 }
@@ -849,10 +907,58 @@ export namespace state::builtins::linalg {
   for(Eigen::Index i = 0; i < n; ++i) {
     w(i) = std::max(1e-12, mu(i) * (1.0 - mu(i)));
   }
-  Eigen::MatrixXd cov_beta =
+  Eigen::MatrixXd bread =
     (x.transpose() * w.asDiagonal() * x)
       .completeOrthogonalDecomposition()
       .pseudoInverse();
+  Eigen::MatrixXd cov_beta = bread;
+  double n_clusters_d{0.0};
+  if(
+    auto const cl_it = args.find("cluster");
+    cl_it != args.end() && !std::holds_alternative<NaType>(cl_it->second)
+  ) {
+    auto const* cl_arr = std::get_if<ArrayType>(&cl_it->second);
+    if(!cl_arr || static_cast<Eigen::Index>((*cl_arr)->get_vec().size()) != n) {
+      return make_error(
+        ErrorCode::DimensionMismatch,
+        "glm 'cluster' must be an array matching row count ({}).",
+        n
+      );
+    }
+    auto const& c_vec = (*cl_arr)->get_vec();
+    std::unordered_map<std::string, std::size_t> cl_map{};
+    std::vector<Eigen::VectorXd> cl_scores{};
+    for(Eigen::Index i = 0; i < n; ++i) {
+      std::string const key =
+        state::data_structs::to_string(c_vec[static_cast<std::size_t>(i)]);
+      auto it = cl_map.find(key);
+      if(it == cl_map.end()) {
+        it = cl_map.emplace(key, cl_scores.size()).first;
+        cl_scores.emplace_back(Eigen::VectorXd::Zero(k));
+      }
+      cl_scores[it->second].noalias() +=
+        x.row(i).transpose() * (y(i) - mu(i));
+    }
+    auto const g_cnt = cl_scores.size();
+    if(g_cnt < 2UZ) {
+      return make_error(
+        ErrorCode::DimensionMismatch,
+        "glm 'cluster' requires at least 2 distinct clusters (got {}).",
+        g_cnt
+      );
+    }
+    Eigen::MatrixXd meat = Eigen::MatrixXd::Zero(k, k);
+    for(auto const& s_g : cl_scores) {
+      meat.noalias() += s_g * s_g.transpose();
+    }
+    auto const g_d = static_cast<double>(g_cnt);
+    auto const n_d_cl = static_cast<double>(n);
+    auto const k_d_cl = static_cast<double>(k);
+    double const cr1_scale =
+      (g_d / (g_d - 1.0)) * ((n_d_cl - 1.0) / (n_d_cl - k_d_cl));
+    cov_beta = cr1_scale * (bread * meat * bread);
+    n_clusters_d = g_d;
+  }
   Eigen::MatrixXd se_beta = cov_beta.diagonal().cwiseMax(0.0).cwiseSqrt();
 
   Eigen::MatrixXd z_stats(k, 1);
@@ -929,6 +1035,13 @@ export namespace state::builtins::linalg {
     RuntimeValue{std::make_shared<Eigen::MatrixXd>(std::move(odds_ratios))}
   );
   result->set(
+    "vcov",
+    RuntimeValue{std::make_shared<Eigen::MatrixXd>(std::move(cov_beta))}
+  );
+  if(n_clusters_d > 0.0) {
+    result->set("n_clusters", RuntimeValue{n_clusters_d});
+  }
+  result->set(
     "fitted",
     RuntimeValue{std::make_shared<Eigen::MatrixXd>(std::move(fitted_mat))}
   );
@@ -974,6 +1087,10 @@ export namespace state::builtins::linalg {
     get_opt_typed<BooleanType>(args, "intercept", true);
   if(!intercept_res)
     return std::unexpected(std::move(intercept_res.error()));
+  auto const std_res =
+    get_opt_typed<BooleanType>(args, "standardize", false);
+  if(!std_res)
+    return std::unexpected(std::move(std_res.error()));
 
   double const lambda = *lambda_res;
   if(lambda < 0.0) {
@@ -986,6 +1103,7 @@ export namespace state::builtins::linalg {
   auto const& x_raw = x_ext->mat;
   auto const& y_mat = y_ext->mat;
   bool const intercept = *intercept_res;
+  bool const do_std = *std_res && intercept;
 
   if(x_raw.rows() != y_mat.rows()) {
     return make_error(
@@ -996,6 +1114,95 @@ export namespace state::builtins::linalg {
     );
   }
 
+  auto const n = x_raw.rows();
+  auto const p = x_raw.cols();
+  if(n <= 1) {
+    return make_error(
+      ErrorCode::DimensionMismatch,
+      "ridge requires at least 2 observations."
+    );
+  }
+  auto const n_d = static_cast<double>(n);
+
+  if(do_std && p > 0) {
+    Eigen::RowVectorXd x_means = x_raw.colwise().mean();
+    Eigen::RowVectorXd x_sds(p);
+    Eigen::MatrixXd z(n, p);
+    for(Eigen::Index c = 0; c < p; ++c) {
+      double const sq = (x_raw.col(c).array() - x_means(c)).square().sum();
+      double const sd_c = std::sqrt(sq / (n_d - 1.0));
+      x_sds(c) = (sd_c > 1e-15) ? sd_c : 1.0;
+      z.col(c) = (x_raw.col(c).array() - x_means(c)) / x_sds(c);
+    }
+    double const y_mean = y_mat.col(0).mean();
+    Eigen::MatrixXd yc = y_mat.array() - y_mean;
+
+    Eigen::MatrixXd ztz = z.transpose() * z;
+    Eigen::MatrixXd pen = Eigen::MatrixXd::Identity(p, p) * lambda;
+    Eigen::MatrixXd ztz_pen_inv =
+      (ztz + pen).completeOrthogonalDecomposition().pseudoInverse();
+    Eigen::MatrixXd beta_z = ztz_pen_inv * (z.transpose() * yc);
+
+    Eigen::MatrixXd beta(p + 1, y_mat.cols());
+    double b0_shift{0.0};
+    for(Eigen::Index c = 0; c < p; ++c) {
+      beta(c + 1, 0) = beta_z(c, 0) / x_sds(c);
+      b0_shift += beta(c + 1, 0) * x_means(c);
+    }
+    beta(0, 0) = y_mean - b0_shift;
+
+    Eigen::MatrixXd x_full(n, p + 1);
+    x_full << Eigen::MatrixXd::Ones(n, 1), x_raw;
+    Eigen::MatrixXd y_hat = x_full * beta;
+    Eigen::MatrixXd residuals = y_mat - y_hat;
+
+    double const eff_df = 1.0 + (ztz_pen_inv * ztz).trace();
+    double const df_resid = std::max(1.0, n_d - eff_df);
+    double const ss_res = residuals.squaredNorm();
+    double const ss_tot = (y_mat.array() - y_mean).square().sum();
+    double const r_squared = (ss_tot > 0.0) ? (1.0 - (ss_res / ss_tot)) : 1.0;
+    double const adj_r_squared =
+      1.0 - ((1.0 - r_squared) * (n_d - 1.0) / df_resid);
+    double const s_squared = ss_res / df_resid;
+
+    Eigen::MatrixXd cov_z = s_squared * (ztz_pen_inv * ztz * ztz_pen_inv);
+    Eigen::MatrixXd se_beta(p + 1, 1);
+    double var_b0 = s_squared / n_d;
+    for(Eigen::Index c = 0; c < p; ++c) {
+      se_beta(c + 1, 0) = std::sqrt(std::max(0.0, cov_z(c, c))) / x_sds(c);
+      for(Eigen::Index c2 = 0; c2 < p; ++c2) {
+        var_b0 += (x_means(c) / x_sds(c)) * cov_z(c, c2) *
+                  (x_means(c2) / x_sds(c2));
+      }
+    }
+    se_beta(0, 0) = std::sqrt(std::max(0.0, var_b0));
+
+    auto result = std::make_shared<state::data_structs::Dict>();
+    result->set("model_type", RuntimeValue{StringType{"ridge"}});
+    result->set(
+      "coefficients",
+      RuntimeValue{std::make_shared<Eigen::MatrixXd>(std::move(beta))}
+    );
+    result->set(
+      "standard_errors",
+      RuntimeValue{std::make_shared<Eigen::MatrixXd>(std::move(se_beta))}
+    );
+    result->set(
+      "fitted", RuntimeValue{std::make_shared<Eigen::MatrixXd>(std::move(y_hat))}
+    );
+    result->set(
+      "residuals",
+      RuntimeValue{std::make_shared<Eigen::MatrixXd>(std::move(residuals))}
+    );
+    result->set("r_squared", RuntimeValue{r_squared});
+    result->set("adj_r_squared", RuntimeValue{adj_r_squared});
+    result->set("effective_df", RuntimeValue{eff_df});
+    result->set("df_residual", RuntimeValue{df_resid});
+    result->set("lambda", RuntimeValue{lambda});
+    result->set("intercept", RuntimeValue{BooleanType{true}});
+    return RuntimeValue{std::move(result)};
+  }
+
   Eigen::MatrixXd x;
   if(intercept) {
     x.resize(x_raw.rows(), x_raw.cols() + 1);
@@ -1004,14 +1211,7 @@ export namespace state::builtins::linalg {
     x = x_raw;
   }
 
-  auto const n = x.rows();
   auto const k = x.cols();
-  if(n <= 1) {
-    return make_error(
-      ErrorCode::DimensionMismatch,
-      "ridge requires at least 2 observations."
-    );
-  }
 
   Eigen::MatrixXd pen = Eigen::MatrixXd::Identity(k, k) * lambda;
   if(intercept) {
@@ -1026,7 +1226,6 @@ export namespace state::builtins::linalg {
   Eigen::MatrixXd y_hat = x * beta;
   Eigen::MatrixXd residuals = y_mat - y_hat;
 
-  auto const n_d = static_cast<double>(n);
   double const eff_df = (xtx_pen_inv * xtx).trace();
   double const df_resid = std::max(1.0, n_d - eff_df);
 
@@ -1175,8 +1374,11 @@ export namespace state::builtins::linalg {
   }
 
   auto const n_d = static_cast<double>(n);
+  Eigen::MatrixXd center_mat = Eigen::MatrixXd::Zero(1, p);
+  Eigen::MatrixXd scale_mat = Eigen::MatrixXd::Ones(1, p);
   if(*center_res) {
     Eigen::RowVectorXd means = x.colwise().mean();
+    center_mat.row(0) = means;
     x.rowwise() -= means;
   }
   if(*scale_res) {
@@ -1191,6 +1393,7 @@ export namespace state::builtins::linalg {
           c
         );
       }
+      scale_mat(0, c) = sd_c;
       x.col(c) /= sd_c;
     }
   }
@@ -1251,6 +1454,14 @@ export namespace state::builtins::linalg {
     "loadings",
     RuntimeValue{std::make_shared<Eigen::MatrixXd>(std::move(loadings))}
   );
+  res->set(
+    "center",
+    RuntimeValue{std::make_shared<Eigen::MatrixXd>(std::move(center_mat))}
+  );
+  res->set(
+    "scale",
+    RuntimeValue{std::make_shared<Eigen::MatrixXd>(std::move(scale_mat))}
+  );
   res->set("sdev", RuntimeValue{std::move(sdev_arr)});
   res->set("explained_variance", RuntimeValue{std::move(var_arr)});
   res->set("explained_variance_ratio", RuntimeValue{std::move(ratio_arr)});
@@ -1274,6 +1485,12 @@ export namespace state::builtins::linalg {
   auto const tol_res = get_opt_typed<NumericType>(args, "tol", 1e-6);
   if(!tol_res)
     return std::unexpected(std::move(tol_res.error()));
+  auto const nstart_res = get_opt_typed<NumericType>(args, "nstart", 25.0);
+  if(!nstart_res)
+    return std::unexpected(std::move(nstart_res.error()));
+  auto const seed_res = get_opt_typed<NumericType>(args, "seed", 42.0);
+  if(!seed_res)
+    return std::unexpected(std::move(seed_res.error()));
 
   auto ext = extract_numeric_matrix(**input_res, "kmeans");
   if(!ext)
@@ -1285,6 +1502,8 @@ export namespace state::builtins::linalg {
   auto const k = static_cast<Eigen::Index>(**k_res);
   auto const max_iter = std::max(1, static_cast<int>(*max_iter_res));
   double const tol = std::max(1e-12, *tol_res);
+  auto const nstart = std::max(1, static_cast<int>(*nstart_res));
+  auto const rng_seed = static_cast<std::uint64_t>(std::max(0.0, *seed_res));
 
   if(k < 2 || k > n) {
     return make_error(
@@ -1347,6 +1566,54 @@ export namespace state::builtins::linalg {
         break;
     }
 
+    // Hartigan-Wong greedy single-point transfer refinement
+    std::vector<Eigen::Index> counts(static_cast<std::size_t>(k), 0);
+    for(Eigen::Index i = 0; i < n; ++i) {
+      ++counts[static_cast<std::size_t>(labels[static_cast<std::size_t>(i)])];
+    }
+    for(int hw_pass = 0; hw_pass < max_iter; ++hw_pass) {
+      bool moved{false};
+      for(Eigen::Index i = 0; i < n; ++i) {
+        auto const c1 = labels[static_cast<std::size_t>(i)];
+        auto const m1 = counts[static_cast<std::size_t>(c1)];
+        if(m1 <= 1)
+          continue;
+        double const d1 = (mat.row(i) - centroids.row(c1)).squaredNorm();
+        double const rem_gain =
+          (static_cast<double>(m1) / static_cast<double>(m1 - 1)) * d1;
+        Eigen::Index best_c = c1;
+        double best_delta{-1e-12};
+        for(Eigen::Index c2 = 0; c2 < k; ++c2) {
+          if(c2 == c1)
+            continue;
+          auto const m2 = counts[static_cast<std::size_t>(c2)];
+          double const d2 = (mat.row(i) - centroids.row(c2)).squaredNorm();
+          double const add_cost =
+            (static_cast<double>(m2) / static_cast<double>(m2 + 1)) * d2;
+          double const delta = add_cost - rem_gain;
+          if(delta < best_delta) {
+            best_delta = delta;
+            best_c = c2;
+          }
+        }
+        if(best_c != c1) {
+          auto const m2 = counts[static_cast<std::size_t>(best_c)];
+          centroids.row(c1) =
+            ((centroids.row(c1) * static_cast<double>(m1)) - mat.row(i)) /
+            static_cast<double>(m1 - 1);
+          centroids.row(best_c) =
+            ((centroids.row(best_c) * static_cast<double>(m2)) + mat.row(i)) /
+            static_cast<double>(m2 + 1);
+          --counts[static_cast<std::size_t>(c1)];
+          ++counts[static_cast<std::size_t>(best_c)];
+          labels[static_cast<std::size_t>(i)] = best_c;
+          moved = true;
+        }
+      }
+      if(!moved)
+        break;
+    }
+
     double inertia{0.0};
     for(Eigen::Index i = 0; i < n; ++i) {
       auto const cid = labels[static_cast<std::size_t>(i)];
@@ -1365,8 +1632,14 @@ export namespace state::builtins::linalg {
   auto [best_centroids, best_labels, best_inertia, best_iters] =
     run_lloyd(std::move(init_q));
 
-  // Farthest-first traversal from minimum & median points
-  for(Eigen::Index start_seed : {sorted_idx.front(), sorted_idx[sorted_idx.size() / 2UZ]}) {
+  // Farthest-first traversal from 16 evenly spaced quantile seeds
+  std::vector<Eigen::Index> ff_seeds{};
+  auto const n_seeds = std::min<std::size_t>(16UZ, sorted_idx.size());
+  for(std::size_t s = 0UZ; s < n_seeds; ++s) {
+    auto const pos = (s * (sorted_idx.size() - 1UZ)) / std::max<std::size_t>(1UZ, n_seeds - 1UZ);
+    ff_seeds.push_back(sorted_idx[pos]);
+  }
+  for(Eigen::Index start_seed : ff_seeds) {
     Eigen::MatrixXd init_ff(k, p);
     init_ff.row(0) = mat.row(start_seed);
     std::vector<double> min_dist(
@@ -1395,6 +1668,48 @@ export namespace state::builtins::linalg {
     }
   }
 
+  // Multi-start k-means++ initialization (nstart seeded starts for global optimum)
+  std::mt19937_64 rng(rng_seed);
+  std::uniform_int_distribution<Eigen::Index> first_dist(0, n - 1);
+  std::uniform_real_distribution<double> u01(0.0, 1.0);
+  for(int rs = 0; rs < nstart; ++rs) {
+    Eigen::MatrixXd init_pp(k, p);
+    init_pp.row(0) = mat.row(first_dist(rng));
+    std::vector<double> d2(
+      static_cast<std::size_t>(n), std::numeric_limits<double>::infinity()
+    );
+    for(Eigen::Index c = 1; c < k; ++c) {
+      double total_d2{0.0};
+      for(Eigen::Index i = 0; i < n; ++i) {
+        double const dist_sq = (mat.row(i) - init_pp.row(c - 1)).squaredNorm();
+        auto const ui = static_cast<std::size_t>(i);
+        if(dist_sq < d2[ui])
+          d2[ui] = dist_sq;
+        total_d2 += d2[ui];
+      }
+      Eigen::Index chosen = first_dist(rng);
+      if(total_d2 > 0.0) {
+        double const target = u01(rng) * total_d2;
+        double cum{0.0};
+        for(Eigen::Index i = 0; i < n; ++i) {
+          cum += d2[static_cast<std::size_t>(i)];
+          if(cum >= target) {
+            chosen = i;
+            break;
+          }
+        }
+      }
+      init_pp.row(c) = mat.row(chosen);
+    }
+    auto [c_pp, l_pp, in_pp, it_pp] = run_lloyd(std::move(init_pp));
+    if(in_pp + 1e-12 < best_inertia) {
+      best_centroids = std::move(c_pp);
+      best_labels = std::move(l_pp);
+      best_inertia = in_pp;
+      best_iters = it_pp;
+    }
+  }
+
   // Canonicalize cluster ordering by ascending centroid coordinates
   std::vector<Eigen::Index> c_order(static_cast<std::size_t>(k));
   std::iota(c_order.begin(), c_order.end(), Eigen::Index{0});
@@ -1415,12 +1730,51 @@ export namespace state::builtins::linalg {
   }
 
   auto clusters_arr = std::make_shared<state::data_structs::Array>();
+  std::vector<Eigen::Index> canon_labels(static_cast<std::size_t>(n));
   std::vector<double> cluster_counts(static_cast<std::size_t>(k), 0.0);
   for(Eigen::Index i = 0; i < n; ++i) {
     auto const new_c =
       old_to_new[static_cast<std::size_t>(best_labels[static_cast<std::size_t>(i)])];
+    canon_labels[static_cast<std::size_t>(i)] = new_c;
     clusters_arr->push(RuntimeValue{static_cast<double>(new_c)});
     cluster_counts[static_cast<std::size_t>(new_c)] += 1.0;
+  }
+
+  // Rousseeuw (1987) mean silhouette coefficient
+  double mean_silhouette{0.0};
+  if(n >= 2 && k >= 2 && k < n) {
+    std::vector<double> sum_d(static_cast<std::size_t>(k), 0.0);
+    double sil_sum{0.0};
+    for(Eigen::Index i = 0; i < n; ++i) {
+      std::ranges::fill(sum_d, 0.0);
+      auto const ci = canon_labels[static_cast<std::size_t>(i)];
+      for(Eigen::Index j = 0; j < n; ++j) {
+        if(i == j)
+          continue;
+        auto const cj = canon_labels[static_cast<std::size_t>(j)];
+        sum_d[static_cast<std::size_t>(cj)] +=
+          (mat.row(i) - mat.row(j)).norm();
+      }
+      double const cnt_i = cluster_counts[static_cast<std::size_t>(ci)];
+      if(cnt_i <= 1.0)
+        continue; // singleton cluster has s(i) = 0
+      double const a_i = sum_d[static_cast<std::size_t>(ci)] / (cnt_i - 1.0);
+      double b_i = std::numeric_limits<double>::infinity();
+      for(Eigen::Index c = 0; c < k; ++c) {
+        if(c == ci || cluster_counts[static_cast<std::size_t>(c)] <= 0.0)
+          continue;
+        b_i = std::min(
+          b_i,
+          sum_d[static_cast<std::size_t>(c)] /
+            cluster_counts[static_cast<std::size_t>(c)]
+        );
+      }
+      double const denom = std::max(a_i, b_i);
+      if(denom > 0.0 && std::isfinite(b_i)) {
+        sil_sum += (b_i - a_i) / denom;
+      }
+    }
+    mean_silhouette = sil_sum / static_cast<double>(n);
   }
 
   auto counts_arr = std::make_shared<state::data_structs::Array>();
@@ -1443,6 +1797,7 @@ export namespace state::builtins::linalg {
   res->set("betweenss", RuntimeValue{betweenss});
   res->set("totss", RuntimeValue{totss});
   res->set("r_squared", RuntimeValue{r_sq});
+  res->set("silhouette", RuntimeValue{mean_silhouette});
   res->set("counts", RuntimeValue{std::move(counts_arr)});
   res->set("iterations", RuntimeValue{static_cast<double>(best_iters)});
   return RuntimeValue{std::move(res)};
@@ -1555,13 +1910,18 @@ export namespace state::builtins::linalg {
       double const bcss = std::get<NumericType>(in_dict->get("betweenss"));
       double const tss = std::get<NumericType>(in_dict->get("totss"));
       double const r2 = std::get<NumericType>(in_dict->get("r_squared"));
+      double sil_v{0.0};
+      auto const sil_rv = in_dict->get("silhouette");
+      if(auto const* sv = std::get_if<NumericType>(&sil_rv))
+        sil_v = *sv;
 
       std::println(
-        "\nK-Means (TSS = {:.4f}, BCSS = {:.4f}, WCSS = {:.4f}, BCSS/TSS = {:.2f}%):",
+        "\nK-Means (TSS = {:.4f}, BCSS = {:.4f}, WCSS = {:.4f}, BCSS/TSS = {:.2f}%, Silhouette = {:.4f}):",
         tss,
         bcss,
         wcss,
-        r2 * 100.0
+        r2 * 100.0,
+        sil_v
       );
       if(c_mat && cnt_arr) {
         std::println("  {:<8} {:<6} {}", "CLUSTER", "SIZE", "CENTROID");
@@ -1724,10 +2084,14 @@ export namespace state::builtins::linalg {
 
   // OLS (lm) or Ridge regression
   double const df_resid = std::get<NumericType>(in_dict->get("df_residual"));
+  double df_infer = df_resid;
+  auto const dfi_rv = in_dict->get("df_inference");
+  if(auto const* dfi = std::get_if<NumericType>(&dfi_rv))
+    df_infer = *dfi;
   double const r2 = std::get<NumericType>(in_dict->get("r_squared"));
   double const adj_r2 = std::get<NumericType>(in_dict->get("adj_r_squared"));
 
-  boost::math::students_t_distribution<double, NoThrowPolicy> t_dist(df_resid);
+  boost::math::students_t_distribution<double, NoThrowPolicy> t_dist(df_infer);
   errno = 0;
   double const t_crit =
     boost::math::quantile(boost::math::complement(t_dist, alpha * 0.5));

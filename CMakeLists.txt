@@ -43,7 +43,7 @@ FetchContent_Declare(
 )
 FetchContent_MakeAvailable(eigen boost_math ccssvv)
 
-option(STATE_BUILD_TESTS "Build the statE unit test suite" ON)
+option(STATE_BUILD_TESTS "Build the statE unit test suite" ${PROJECT_IS_TOP_LEVEL})
 
 add_library(state_core STATIC)
 target_link_libraries(state_core PUBLIC Eigen3::Eigen Boost::math ccssvv::ccssvv)

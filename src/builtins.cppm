@@ -1240,16 +1240,19 @@ class Registry {
     register_fn(
       builtin_kws(Svd), linalg::svd_fn, TF::Dict, {{"input", TF::Matrix}}
     );
-    // lm(x: matrix, y: matrix, intercept: bool = true) @ dict
+    // lm(x: matrix, y: matrix, intercept: bool = true, cluster: array = na) @ dict
     register_fn(
       builtin_kws(Lm),
       linalg::lm_fn,
       TF::Dict,
-      {{"x", TF::Matrix}, {"y", TF::Matrix}, {"intercept", TF::Bool, true}}
+      {{"x", TF::Matrix},
+       {"y", TF::Matrix},
+       {"intercept", TF::Bool, true},
+       {"cluster", TF::Array | TF::Na, true}}
     );
     // glm(x: matrix|dataframe, y: matrix|array, family: string = "binomial",
-    // intercept: bool = true, max_iter: numeric = 100.0, tol: numeric = 1e-8) @
-    // dict
+    // intercept: bool = true, max_iter: numeric = 100.0, tol: numeric = 1e-8,
+    // cluster: array = na) @ dict
     register_fn(
       builtin_kws(Glm),
       linalg::glm_fn,
@@ -1259,10 +1262,11 @@ class Registry {
        {"family", TF::String, true},
        {"intercept", TF::Bool, true},
        {"max_iter", TF::Numeric, true},
-       {"tol", TF::Numeric, true}}
+       {"tol", TF::Numeric, true},
+       {"cluster", TF::Array | TF::Na, true}}
     );
     // ridge(x: matrix|dataframe, y: matrix|array, lambda: numeric = 1.0,
-    // intercept: bool = true) @ dict
+    // intercept: bool = true, standardize: bool = false) @ dict
     register_fn(
       builtin_kws(Ridge),
       linalg::ridge_fn,
@@ -1270,7 +1274,8 @@ class Registry {
       {{"x", TF::Matrix | TF::Dataframe},
        {"y", TF::Matrix | TF::Array},
        {"lambda", TF::Numeric, true},
-       {"intercept", TF::Bool, true}}
+       {"intercept", TF::Bool, true},
+       {"standardize", TF::Bool, true}}
     );
     // vif(input: matrix|dataframe) @ dict
     register_fn(
@@ -1291,7 +1296,7 @@ class Registry {
        {"n_components", TF::Numeric, true}}
     );
     // kmeans(input: matrix|dataframe, k: numeric, max_iter: numeric = 100.0,
-    // tol: numeric = 1e-6) @ dict
+    // tol: numeric = 1e-6, nstart: numeric = 25.0, seed: numeric = 42.0) @ dict
     register_fn(
       builtin_kws(KMeans),
       linalg::kmeans_fn,
@@ -1299,7 +1304,9 @@ class Registry {
       {{"input", TF::Matrix | TF::Dataframe},
        {"k", TF::Numeric},
        {"max_iter", TF::Numeric, true},
-       {"tol", TF::Numeric, true}}
+       {"tol", TF::Numeric, true},
+       {"nstart", TF::Numeric, true},
+       {"seed", TF::Numeric, true}}
     );
     // predict(model: dict, x: matrix, type: string = "response", threshold:
     // numeric = 0.5) @ matrix
@@ -1671,33 +1678,43 @@ class Registry {
        {"show", TF::Bool, true},
        {"color", TF::Bool, true}}
     );
-    // plot_qq(input: array|matrix, title: string = "Normal Q-Q Plot", file:
-    // string = "", show: bool = true, color: bool = true) @ bool
+    // plot_qq(input: array|matrix, title: string = "Normal Q-Q Plot", xlabel:
+    // string = "Theoretical Quantiles (Z)", ylabel: string = "Standardized
+    // Sample Quantiles", file: string = "", show: bool = true, color: bool =
+    // true) @ bool
     register_fn(
       builtin_kws(PlotQQ),
       plot::plot_qq_fn,
       TF::Bool,
       {{"input", TF::Array | TF::Matrix},
        {"title", TF::String, true},
+       {"xlabel", TF::String, true},
+       {"ylabel", TF::String, true},
        {"file", TF::String, true},
        {"show", TF::Bool, true},
        {"color", TF::Bool, true}}
     );
-    // plot_residuals(model: dict, title: string = "Residuals vs Fitted", file:
-    // string = "", show: bool = true, color: bool = true) @ bool
+    // plot_residuals(model: dict, title: string = "Residuals vs Fitted",
+    // xlabel: string = "Fitted Values (Y_hat)", ylabel: string = "Residuals
+    // (e)", subtitle: string = "", file: string = "", show: bool = true, color:
+    // bool = true) @ bool
     register_fn(
       builtin_kws(PlotResiduals),
       plot::plot_residuals_fn,
       TF::Bool,
       {{"model", TF::Dict},
        {"title", TF::String, true},
+       {"xlabel", TF::String, true},
+       {"ylabel", TF::String, true},
+       {"subtitle", TF::String, true},
        {"file", TF::String, true},
        {"show", TF::Bool, true},
        {"color", TF::Bool, true}}
     );
     // plot_roc(actual: matrix|array, predicted: matrix|array, title: string =
-    // "ROC Curve", file: string = "", show: bool = true, color: bool = true) @
-    // dict
+    // "ROC Curve", xlabel: string = "1 - Specificity (FPR)", ylabel: string =
+    // "Sensitivity (TPR)", file: string = "", show: bool = true, color: bool =
+    // true) @ dict
     register_fn(
       builtin_kws(PlotRoc),
       plot::plot_roc_fn,
@@ -1705,6 +1722,8 @@ class Registry {
       {{"actual", TF::Matrix | TF::Array},
        {"predicted", TF::Matrix | TF::Array},
        {"title", TF::String, true},
+       {"xlabel", TF::String, true},
+       {"ylabel", TF::String, true},
        {"file", TF::String, true},
        {"show", TF::Bool, true},
        {"color", TF::Bool, true}}

@@ -2992,11 +2992,74 @@ export namespace state::builtins::stats {
   auto const method_res = get_opt_typed<StringType>(args, "method", "jb");
   if(!method_res)
     return std::unexpected(std::move(method_res.error()));
-  if(*method_res != "jb" && *method_res != "ad") {
+  if(*method_res != "jb" && *method_res != "ad" && *method_res != "lilliefors") {
     return make_error(
       ErrorCode::InvalidArgumentValue,
-      "normality_test 'method' must be 'jb' (Jarque-Bera) or 'ad' (Anderson-Darling)."
+      "normality_test 'method' must be 'jb', 'ad', or 'lilliefors'."
     );
+  }
+
+  if(*method_res == "lilliefors") {
+    if(vec.size() < 5UZ) {
+      return make_error(
+        ErrorCode::DimensionMismatch,
+        "Lilliefors normality_test requires at least 5 valid numeric observations."
+      );
+    }
+    std::vector<double> sorted = vec;
+    std::ranges::sort(sorted);
+    auto const n_sz = sorted.size();
+    double const sd = std::sqrt((m2 * n) / (n - 1.0));
+    if(sd <= 0.0) {
+      return make_error(
+        ErrorCode::InvalidArgumentValue,
+        "Lilliefors normality_test requires non-zero sample variance."
+      );
+    }
+    normal_distribution<double, NoThrowPolicy> norm_dist(0.0, 1.0);
+    errno = 0;
+    double d_max{0.0};
+    for(auto i = 0UZ; i < n_sz; ++i) {
+      double const z = (sorted[i] - mean) / sd;
+      double const p = cdf(norm_dist, z);
+      double const fn_hi = static_cast<double>(i + 1UZ) / n;
+      double const fn_lo = static_cast<double>(i) / n;
+      d_max = std::max({d_max, fn_hi - p, p - fn_lo});
+    }
+    errno = 0;
+    double kd = d_max;
+    double nd = n;
+    if(n > 100.0) {
+      kd = d_max * std::pow(n / 100.0, 0.49);
+      nd = 100.0;
+    }
+    double lillie_p = std::exp(
+      (-7.01256 * kd * kd * (nd + 2.78019)) +
+      (2.99587 * kd * std::sqrt(nd + 2.78019)) - 0.122119 +
+      (0.974598 / std::sqrt(nd)) + (1.67997 / nd)
+    );
+    if(lillie_p > 0.1) {
+      double const kk = (std::sqrt(n) - 0.01 + (0.85 / std::sqrt(n))) * d_max;
+      if(kk <= 0.302) {
+        lillie_p = 1.0;
+      } else if(kk <= 0.5) {
+        lillie_p = 2.76773 - (19.828315 * kk) + (80.709644 * kk * kk) -
+                   (138.55152 * kk * kk * kk) + (81.218052 * kk * kk * kk * kk);
+      } else if(kk <= 0.9) {
+        lillie_p = -4.901232 + (40.662806 * kk) - (97.490286 * kk * kk) +
+                   (94.029866 * kk * kk * kk) - (32.355711 * kk * kk * kk * kk);
+      } else if(kk <= 1.31) {
+        lillie_p = 6.198765 - (19.558097 * kk) + (23.186922 * kk * kk) -
+                   (12.234627 * kk * kk * kk) + (2.423045 * kk * kk * kk * kk);
+      }
+    }
+    lillie_p = std::clamp(lillie_p, 0.0, 1.0);
+    res->set("d_stat", RuntimeValue{d_max});
+    res->set("p_value", RuntimeValue{lillie_p});
+    res->set("skewness", RuntimeValue{skew});
+    res->set("excess_kurtosis", RuntimeValue{ex_kurt});
+    res->set("is_normal", RuntimeValue{BooleanType{lillie_p >= 0.05}});
+    return RuntimeValue{std::move(res)};
   }
 
   if(*method_res == "ad") {
