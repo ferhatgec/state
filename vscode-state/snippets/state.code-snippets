@@ -1,0 +1,284 @@
+{
+  "statE Program Skeleton": {
+    "prefix": ["skel", "program"],
+    "body": [
+      "state ${1:PrepareData}(${2:filepath}: ${3:string}) @ ${4:dataframe} {",
+      "  let df: dataframe = read_csv(file = ${2:filepath});",
+      "  let clean_df: dataframe = drop_na(df, inplace = false);",
+      "  return clean_df;",
+      "};",
+      "",
+      "state ${5:AnalyzeData}(df: dataframe) @ ${6:dict} {",
+      "  print(describe(df));",
+      "  $0",
+      "  return dict(ok = true);",
+      "};",
+      "",
+      "pipeline ${7:MainPipeline} {",
+      "  Clean <- \"${8:data.csv}\" -> ${1:PrepareData};",
+      "  Out   <- Clean -> ${5:AnalyzeData} -> Return;",
+      "};"
+    ],
+    "description": "Complete statE program skeleton with PrepareData state, AnalyzeData state, and pipeline."
+  },
+  "State Declaration": {
+    "prefix": "state",
+    "body": [
+      "state ${1:StateName}(${2:input}: ${3|dataframe,matrix,array,dict,numeric,string,bool|}) @ ${4|dataframe,dict,matrix,array,numeric,string,bool|} {",
+      "  $0",
+      "  return ${5:result};",
+      "};"
+    ],
+    "description": "Declare an isolated analysis state block."
+  },
+  "Function Declaration": {
+    "prefix": "func",
+    "body": [
+      "func ${1:FuncName}(${2:x}: ${3|numeric,string,bool,array,matrix,dataframe,dict,any|}) @ ${4|numeric,string,bool,array,matrix,dataframe,dict,na,any|} {",
+      "  $0",
+      "  return ${5:x};",
+      "};"
+    ],
+    "description": "Declare a helper function."
+  },
+  "Inline Lambda Function": {
+    "prefix": ["lambda", "fn"],
+    "body": [
+      "func(${1:x}: ${2:numeric}) @ ${3:bool} { return ${4:$1 > 0.0}; }"
+    ],
+    "description": "Inline anonymous lambda expression for filter, mutate, map, or for_each."
+  },
+  "Pipeline Declaration": {
+    "prefix": "pipeline",
+    "body": [
+      "pipeline ${1:PipelineName} {",
+      "  ${2:Data} <- ${3:\"data.csv\"} -> ${4:PrepareData};",
+      "  ${5:Out}  <- ${2:Data} -> ${6:AnalyzeData} -> Return;",
+      "};"
+    ],
+    "description": "Declare a statE execution pipeline."
+  },
+  "Branching Pipeline Declaration": {
+    "prefix": "branchpipe",
+    "body": [
+      "pipeline ${1:BranchingAnalysis} {",
+      "  ${2:CleanData} <- ${3:\"data.csv\"} -> ${4:PrepareData};",
+      "  ${5:Branch1}   <- ${2:CleanData} -> ${6:ExploratoryTests} -> Return;",
+      "  ${7:Branch2}   <- ${2:CleanData} -> ${8:RegressionModels} -> Return;",
+      "  ${9:Branch3}   <- ${2:CleanData} -> ${10:MultivariateAnalysis} -> Return;",
+      "};"
+    ],
+    "description": "Declare a multi-branch statE pipeline fanning out a shared intermediate dataset."
+  },
+  "Let Variable Binding": {
+    "prefix": "let",
+    "body": [
+      "let ${1:var_name}: ${2|numeric,string,bool,array,dict,dataframe,matrix,func,any|} = ${3:value};"
+    ],
+    "description": "Declare an explicitly typed local variable."
+  },
+  "Let Nullable Variable Binding": {
+    "prefix": "letna",
+    "body": [
+      "let ${1:var_name}: ${2|numeric,string,bool,matrix,array|}|na = ${3:value};"
+    ],
+    "description": "Declare a union-typed variable that accepts na."
+  },
+  "If-Else Functional Branch": {
+    "prefix": ["ifelse", "if_else"],
+    "body": [
+      "if_else(",
+      "  condition = ${1:cond},",
+      "  true_fn   = func() @ ${2:numeric} { return ${3:1.0}; },",
+      "  false_fn  = func() @ ${2:numeric} { return ${4:0.0}; }",
+      ")"
+    ],
+    "description": "Lazy functional if_else expression."
+  },
+  "Formatted Print": {
+    "prefix": ["printf", "print"],
+    "body": [
+      "print(\"${1:Result: %}\", formats = array(${2:val}));"
+    ],
+    "description": "Print formatted string with '%' placeholders."
+  },
+  "Read CSV": {
+    "prefix": "read_csv",
+    "body": [
+      "let ${1:df}: dataframe = read_csv(file = \"${2:data.csv}\");"
+    ],
+    "description": "Load a CSV file into a DataFrame."
+  },
+  "Write CSV": {
+    "prefix": "write_csv",
+    "body": [
+      "write_csv(${1:df}, file = \"${2:output.csv}\");"
+    ],
+    "description": "Export a DataFrame or Matrix to a CSV file."
+  },
+  "Lazy Filter and Collect": {
+    "prefix": ["filter", "filter_collect"],
+    "body": [
+      "let ${1:filtered_df}: dataframe = collect(filter(",
+      "  ${2:df},",
+      "  fn = func(${3:col}: ${4:numeric}) @ bool { return ${5:$3 >= 0.0}; }",
+      "));"
+    ],
+    "description": "Apply a lazy filter on a DataFrame and materialize it with collect()."
+  },
+  "Mutate DataFrame with Lambda": {
+    "prefix": ["mutate", "mutfn"],
+    "body": [
+      "let ${1:new_df}: dataframe = mutate(",
+      "  ${2:df},",
+      "  col   = \"${3:NewCol}\",",
+      "  value = func(${4:SrcCol}: ${5:numeric}) @ ${6:numeric} { return ${7:ln($4)}; }",
+      ");"
+    ],
+    "description": "Add or transform a DataFrame column using a row-wise typed lambda."
+  },
+  "Fill NA": {
+    "prefix": "fill_na",
+    "body": [
+      "let ${1:filled}: ${2|dataframe,array|} = fill_na(${3:input}, strategy = \"${4|median,mean,constant,min,max,ffill,bfill|}\");"
+    ],
+    "description": "Impute missing (na) values using a chosen strategy."
+  },
+  "Join DataFrames": {
+    "prefix": "join",
+    "body": [
+      "let ${1:joined_df}: dataframe = join(left = ${2:df_left}, right = ${3:df_right}, on = \"${4:id}\", how = \"${5|inner,left,right,outer|}\");"
+    ],
+    "description": "Relational join between two DataFrames."
+  },
+  "Group Aggregation": {
+    "prefix": "agg",
+    "body": [
+      "let ${1:agg_df}: dataframe = agg(",
+      "  ${2:df},",
+      "  by     = \"${3:group_col}\",",
+      "  target = \"${4:value_col}\",",
+      "  op     = array(\"count\", \"mean\", \"median\", \"min\", \"max\")",
+      ");"
+    ],
+    "description": "Group-by aggregation on a DataFrame."
+  },
+  "Ordinary Least Squares (lm + summary)": {
+    "prefix": ["lm", "ols"],
+    "body": [
+      "let ${1:X}: matrix = matrix(select(${2:df}, cols = array(${3:\"X1\", \"X2\"})));",
+      "let ${4:Y}: matrix = matrix(select(${2:df}, cols = \"${5:Y}\"));",
+      "let ${6:ols_mod}: dict = lm(x = ${1:X}, y = ${4:Y}, intercept = true);",
+      "let ${7:ols_sum}: dict = summary(${6:ols_mod}, labels = array(${3:\"X1\", \"X2\"}));"
+    ],
+    "description": "Fit an Ordinary Least Squares (OLS) regression model and print econometric summary."
+  },
+  "Generalized Linear Model (glm + summary)": {
+    "prefix": ["glm", "logit"],
+    "body": [
+      "let ${1:X}: matrix = matrix(select(${2:df}, cols = array(${3:\"X1\", \"X2\"})));",
+      "let ${4:y}: array  = get(${2:df}, cols = \"${5:Target}\");",
+      "let ${6:glm_mod}: dict = glm(x = ${1:X}, y = ${4:y}, family = \"${7|binomial,gaussian|}\", intercept = true);",
+      "let ${8:glm_sum}: dict = summary(${6:glm_mod}, labels = array(${3:\"X1\", \"X2\"}));"
+    ],
+    "description": "Fit a Generalized Linear Model (Binomial Logistic or Gaussian) via IRLS."
+  },
+  "Ridge Regression": {
+    "prefix": "ridge",
+    "body": [
+      "let ${1:rdg_mod}: dict = ridge(x = ${2:X}, y = ${3:Y}, lambda = ${4:1.0}, intercept = true);",
+      "let ${5:rdg_sum}: dict = summary(${1:rdg_mod}, labels = ${6:labels});"
+    ],
+    "description": "Fit an L2-regularized Ridge regression model and display summary."
+  },
+  "PCA & Summary": {
+    "prefix": "pca",
+    "body": [
+      "let ${1:pca_mod}: dict = pca(${2:X}, scale = ${3|true,false|}, center = true);",
+      "let ${4:pca_sum}: dict = summary(${1:pca_mod});"
+    ],
+    "description": "Run Principal Component Analysis (PCA) and print eigenvalue/variance table."
+  },
+  "K-Means Clustering & Summary": {
+    "prefix": "kmeans",
+    "body": [
+      "let ${1:km_mod}: dict = kmeans(${2:X}, k = ${3:3.0});",
+      "let ${4:km_sum}: dict = summary(${1:km_mod});"
+    ],
+    "description": "Run K-Means clustering and print centroid/WCSS/BCSS summary."
+  },
+  "Hypothesis Test: t_test": {
+    "prefix": "ttest",
+    "body": [
+      "let ${1:tt_res}: dict = t_test(${2:x}, y = ${3:y}, paired = ${4|false,true|});"
+    ],
+    "description": "Student's / Welch's / Paired t-test."
+  },
+  "Hypothesis Test: ANOVA / Kruskal / Levene": {
+    "prefix": ["anova", "kruskal", "levene"],
+    "body": [
+      "let ${1:res}: dict = ${2|anova,kruskal_test,levene_test|}(${3:values}, groups = ${4:groups});"
+    ],
+    "description": "Multi-group ANOVA, Kruskal-Wallis, or Levene variance test."
+  },
+  "Hypothesis Test: Normality (AD / JB)": {
+    "prefix": "normtest",
+    "body": [
+      "let ${1:norm_res}: dict = normality_test(${2:x}, method = \"${3|ad,jb|}\");"
+    ],
+    "description": "Anderson-Darling (ad) or Jarque-Bera (jb) normality test."
+  },
+  "Hypothesis Test: Correlation (Pearson / Spearman / Kendall)": {
+    "prefix": "cortest",
+    "body": [
+      "let ${1:cor_res}: dict = cor_test(${2:x}, y = ${3:y}, method = \"${4|pearson,spearman,kendall|}\");"
+    ],
+    "description": "Correlation significance test (Pearson, Spearman, or Kendall tau-b)."
+  },
+  "Plot Scatter (TUI + SVG)": {
+    "prefix": "plotscatter",
+    "body": [
+      "plot_scatter(",
+      "  x      = ${1:x_arr},",
+      "  y      = ${2:y_arr},",
+      "  title  = \"${3:Scatter Plot}\",",
+      "  xlabel = \"${4:X}\",",
+      "  ylabel = \"${5:Y}\",",
+      "  file   = \"${6:scatter.svg}\"",
+      ");"
+    ],
+    "description": "Render a scatter plot with OLS trendline in terminal (TUI) and export to SVG."
+  },
+  "Plot Box (TUI + SVG)": {
+    "prefix": "plotbox",
+    "body": [
+      "plot_box(",
+      "  ${1:values},",
+      "  groups = ${2:groups},",
+      "  title  = \"${3:Box Plot by Group}\",",
+      "  file   = \"${4:boxplot.svg}\"",
+      ");"
+    ],
+    "description": "Render a single or grouped box plot in terminal (TUI) and export to SVG."
+  },
+  "Plot Residuals & Q-Q (OLS Diagnostics)": {
+    "prefix": "plotdiag",
+    "body": [
+      "plot_residuals(model = ${1:ols_mod}, title = \"${2:OLS Residuals vs Fitted}\", file = \"${3:residuals.svg}\");",
+      "plot_qq(get(${1:ols_mod}, keys = \"residuals\"), title = \"${4:OLS Residuals Normal Q-Q}\", file = \"${5:qq.svg}\");"
+    ],
+    "description": "Generate OLS Residuals vs Fitted and Normal Q-Q diagnostic plots."
+  },
+  "Plot ROC Curve (TUI + SVG)": {
+    "prefix": "plotroc",
+    "body": [
+      "let ${1:roc_res}: dict = plot_roc(",
+      "  actual    = ${2:y_true},",
+      "  predicted = ${3:y_prob},",
+      "  title     = \"${4:ROC Curve}\",",
+      "  file      = \"${5:roc.svg}\"",
+      ");"
+    ],
+    "description": "Render ROC curve with AUC and optimal Youden's J threshold."
+  }
+}

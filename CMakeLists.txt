@@ -15,6 +15,11 @@ include(ExperimentalCxxImportStd)
 
 project(state LANGUAGES CXX)
 
+option(STATE_STATIC_MSVC_RUNTIME "Statically link the MSVC runtime library (/MT)" ON)
+if(MSVC AND STATE_STATIC_MSVC_RUNTIME)
+  set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+endif()
+
 set(CMAKE_CXX_STANDARD 23)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)

@@ -1,0 +1,158 @@
+# statE Capstone Demo: End-to-End Marketing Mix Analysis
+# Demonstrates strict typing, NA handling, lazy filtering, branching pipelines,
+# assumption & non-parametric tests, OLS/GLM/PCA/K-Means, summary tables,
+# and zero-dependency TUI + vector SVG plots.
+
+# Stage 1: Load CSV, drop missing rows, derive analysis features, print overview.
+state PrepareData(filepath: string) @ dataframe {
+  let raw_df: dataframe = read_csv(file = filepath);
+  let clean_df: dataframe = drop_na(raw_df, inplace = false);
+
+  # Add derived columns via row-wise lambdas: binary Sales target & TV budget tier
+  let with_target: dataframe = mutate(
+    clean_df,
+    col = "HighSales",
+    value = func(Sales: numeric) @ numeric {
+      return if_else(
+        condition = Sales >= 12.0,
+        true_fn   = func() @ numeric { return 1.0; },
+        false_fn  = func() @ numeric { return 0.0; }
+      );
+    }
+  );
+  let enriched: dataframe = mutate(
+    with_target,
+    col = "TV_Tier",
+    value = func(TV_Budget: numeric) @ string {
+      return if_else(
+        condition = TV_Budget >= 100.0,
+        true_fn   = func() @ string { return "High_TV"; },
+        false_fn  = func() @ string { return "Low_TV"; }
+      );
+    }
+  );
+
+  print(describe(clean_df));
+  return enriched;
+};
+
+# Branch 1: Exploratory visualization, assumption tests, and non-parametric comparison.
+state ExploreAndTest(df: dataframe) @ dict {
+  let tv: array    = get(df, cols = "TV_Budget");
+  let sales: array = get(df, cols = "Sales");
+  let tiers: array = get(df, cols = "TV_Tier");
+
+  # Lazy filter() + collect() to split groups for Mann-Whitney U test
+  let high_df: dataframe = collect(filter(
+    df,
+    fn = func(TV_Budget: numeric) @ bool { return TV_Budget >= 100.0; }
+  ));
+  let low_df: dataframe = collect(filter(
+    df,
+    fn = func(TV_Budget: numeric) @ bool { return TV_Budget < 100.0; }
+  ));
+
+  let ad_norm: dict = normality_test(sales, method = "ad");
+  let sp_cor: dict  = cor_test(tv, y = sales, method = "spearman");
+  let mw_test: dict = wilcox_test(
+    get(high_df, cols = "Sales"),
+    y       = get(low_df, cols = "Sales"),
+    paired  = false,
+    correct = true
+  );
+  let lev_test: dict = levene_test(sales, groups = tiers, center = "median");
+
+  print("\nAssumption & Non-Parametric Tests");
+  print("  Anderson-Darling Normality (Sales): A* = %, p = %",
+    formats = array(get(ad_norm, keys = "ad_star"), get(ad_norm, keys = "p_value")));
+  print("  Spearman Correlation (TV vs Sales): rho = %, p = %",
+    formats = array(get(sp_cor, keys = "estimate"), get(sp_cor, keys = "p_value")));
+  print("  Mann-Whitney U (High vs Low TV)   : U = %, p = %",
+    formats = array(get(mw_test, keys = "u_stat"), get(mw_test, keys = "p_value")));
+  print("  Levene Variance Test (Median)     : F = %, p = %\n",
+    formats = array(get(lev_test, keys = "f_stat"), get(lev_test, keys = "p_value")));
+
+  # TUI + Vector SVG exploratory plots
+  plot_scatter(
+    x      = tv,
+    y      = sales,
+    title  = "TV Budget vs Sales (with OLS Trend)",
+    xlabel = "TV Budget",
+    ylabel = "Sales",
+    file   = "demo_scatter.svg"
+  );
+  plot_box(
+    sales,
+    groups = tiers,
+    title  = "Sales Distribution by TV Budget Tier",
+    file   = "demo_boxplot.svg"
+  );
+
+  return dict(ad = ad_norm, spearman = sp_cor, mann_whitney = mw_test, levene = lev_test);
+};
+
+# Branch 2: Multiple Linear Regression (OLS), econometric summary, VIF, and residual diagnostics.
+state RegressionAndDiagnostics(df: dataframe) @ dict {
+  let X: matrix = matrix(select(df, cols = array("TV_Budget", "Radio_Budget")));
+  let Y: matrix = matrix(select(df, cols = "Sales"));
+
+  let ols_mod: dict = lm(x = X, y = Y, intercept = true);
+  let ols_sum: dict = summary(ols_mod, labels = array("TV_Budget", "Radio_Budget"));
+  let vif_res: dict = vif(X);
+
+  let vif_vals: array = get(vif_res, keys = "vif");
+  print("VIF Multicollinearity Check -> TV_Budget: %, Radio_Budget: %\n",
+    formats = array(get(vif_vals, indices = 0.0), get(vif_vals, indices = 1.0)));
+
+  # Residual diagnostic plots (Residuals vs Fitted + Normal Q-Q)
+  plot_residuals(
+    model = ols_mod,
+    title = "OLS Residuals vs Fitted",
+    file  = "demo_residuals.svg"
+  );
+  plot_qq(
+    get(ols_mod, keys = "residuals"),
+    title = "OLS Residuals Normal Q-Q Plot",
+    file  = "demo_qq.svg"
+  );
+
+  return dict(model = ols_mod, summary = ols_sum, vif = vif_res);
+};
+
+# Branch 3: Logistic Regression (GLM + ROC), PCA, and K-Means clustering.
+state ClassificationAndUnsupervised(df: dataframe) @ dict {
+  # 1. Binomial Logistic Regression: HighSales ~ TV_Budget
+  let X_tv: matrix   = matrix(select(df, cols = "TV_Budget"));
+  let y_high: array  = get(df, cols = "HighSales");
+  let glm_mod: dict  = glm(x = X_tv, y = y_high, family = "binomial", intercept = true);
+  let glm_sum: dict  = summary(glm_mod, labels = array("TV_Budget"));
+
+  let probs: matrix  = predict(model = glm_mod, x = X_tv, type = "response");
+  let roc_res: dict  = plot_roc(
+    actual    = y_high,
+    predicted = probs,
+    title     = "High-Sales Classification ROC Curve",
+    file      = "demo_roc.svg"
+  );
+
+  # 2. Unsupervised Learning: PCA & K-Means on the 3 ad channels
+  let X_channels: dataframe = select(
+    df, cols = array("TV_Budget", "Radio_Budget", "Newspaper_Budget")
+  );
+  let pca_mod: dict = pca(X_channels, scale = true, center = true);
+  let pca_sum: dict = summary(pca_mod);
+
+  set_seed(42.0);
+  let km_mod: dict  = kmeans(X_channels, k = 2.0);
+  let km_sum: dict  = summary(km_mod);
+
+  return dict(glm = glm_sum, roc = roc_res, pca = pca_sum, kmeans = km_sum);
+};
+
+# Pipeline: CleanData is computed once and fanned out into 3 isolated analysis branches.
+pipeline MarketingMixDemo {
+  CleanData <- "synthetic_data.csv" -> PrepareData;
+  Explore   <- CleanData -> ExploreAndTest -> Return;
+  OLS       <- CleanData -> RegressionAndDiagnostics -> Return;
+  ML        <- CleanData -> ClassificationAndUnsupervised -> Return;
+};

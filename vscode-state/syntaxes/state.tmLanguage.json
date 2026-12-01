@@ -1,0 +1,264 @@
+{
+  "$schema": "https://raw.githubusercontent.com/martinring/tmlanguage/master/tmlanguage.json",
+  "name": "statE",
+  "scopeName": "source.state",
+  "patterns": [
+    { "include": "#comments" },
+    { "include": "#declarations" },
+    { "include": "#strings" },
+    { "include": "#numbers" },
+    { "include": "#keywords" },
+    { "include": "#types" },
+    { "include": "#constants" },
+    { "include": "#named-arguments" },
+    { "include": "#builtins-plot" },
+    { "include": "#builtins-models-linalg" },
+    { "include": "#builtins-hypothesis-tests" },
+    { "include": "#builtins-distributions" },
+    { "include": "#builtins-descriptive-metrics" },
+    { "include": "#builtins-data-io" },
+    { "include": "#builtins-math-cast-check" },
+    { "include": "#function-calls" },
+    { "include": "#operators" },
+    { "include": "#punctuation" },
+    { "include": "#identifiers" }
+  ],
+  "repository": {
+    "comments": {
+      "patterns": [
+        {
+          "name": "comment.line.number-sign.state",
+          "match": "#.*$"
+        }
+      ]
+    },
+    "declarations": {
+      "patterns": [
+        {
+          "comment": "state or func declaration header: state Name(",
+          "match": "\\b(state|func)\\s+([a-zA-Z_][a-zA-Z0-9_]*)\\s*(?=\\()",
+          "captures": {
+            "1": { "name": "keyword.declaration.function.state" },
+            "2": { "name": "entity.name.function.declaration.state" }
+          }
+        },
+        {
+          "comment": "pipeline declaration header: pipeline Name {",
+          "match": "\\b(pipeline)\\s+([a-zA-Z_][a-zA-Z0-9_]*)\\b",
+          "captures": {
+            "1": { "name": "keyword.declaration.pipeline.state" },
+            "2": { "name": "entity.name.type.pipeline.state" }
+          }
+        },
+        {
+          "comment": "let variable declaration: let var_name:",
+          "match": "\\b(let)\\s+([a-zA-Z_][a-zA-Z0-9_]*)\\b",
+          "captures": {
+            "1": { "name": "keyword.declaration.variable.state" },
+            "2": { "name": "variable.other.readwrite.state" }
+          }
+        }
+      ]
+    },
+    "strings": {
+      "name": "string.quoted.double.state",
+      "begin": "\"",
+      "end": "\"",
+      "patterns": [
+        {
+          "name": "constant.character.escape.state",
+          "match": "\\\\[ntr\\\\\"]"
+        },
+        {
+          "name": "constant.other.placeholder.state",
+          "match": "%"
+        }
+      ]
+    },
+    "numbers": {
+      "patterns": [
+        {
+          "name": "constant.numeric.float.state",
+          "match": "\\b[0-9]+\\.[0-9]+\\b"
+        },
+        {
+          "name": "constant.numeric.integer.state",
+          "match": "\\b[0-9]+\\b"
+        }
+      ]
+    },
+    "keywords": {
+      "patterns": [
+        {
+          "name": "keyword.declaration.state",
+          "match": "\\b(func|state|pipeline|let)\\b"
+        },
+        {
+          "name": "keyword.control.flow.state",
+          "match": "\\b(return|if_else|for_each|map|filter)\\b"
+        },
+        {
+          "name": "keyword.control.pipeline.return.state",
+          "match": "\\b(Return)\\b"
+        },
+        {
+          "name": "keyword.operator.logical.word.state",
+          "match": "\\b(and|or|not)\\b"
+        }
+      ]
+    },
+    "types": {
+      "patterns": [
+        {
+          "name": "storage.type.primitive.state",
+          "match": "\\b(any|numeric|string|bool|dataframe|dict|array|matrix|na)\\b(?=\\s*([|+\\-)=,{]|$))"
+        },
+        {
+          "comment": "Type keywords after colon or @ return annotation",
+          "match": "(?<=[:@|+-]\\s*)\\b(any|numeric|string|bool|dataframe|dict|array|matrix|na)\\b",
+          "name": "storage.type.primitive.state"
+        }
+      ]
+    },
+    "constants": {
+      "patterns": [
+        {
+          "name": "constant.language.boolean.state",
+          "match": "\\b(true|false)\\b"
+        },
+        {
+          "name": "constant.language.na.state",
+          "match": "\\bna(?=\\s*\\(\\s*\\))"
+        }
+      ]
+    },
+    "named-arguments": {
+      "patterns": [
+        {
+          "comment": "Named argument in function call: key = value",
+          "match": "\\b([a-zA-Z_][a-zA-Z0-9_]*)\\s*(=)(?!=)",
+          "captures": {
+            "1": { "name": "variable.parameter.named.state" },
+            "2": { "name": "keyword.operator.assignment.argument.state" }
+          }
+        }
+      ]
+    },
+    "builtins-plot": {
+      "patterns": [
+        {
+          "name": "support.function.builtin.plot.state",
+          "match": "\\b(plot_hist|plot_scatter|plot_line|plot_bar|plot_box|plot_heatmap|plot_qq|plot_residuals|plot_roc)\\b(?=\\s*\\()"
+        }
+      ]
+    },
+    "builtins-models-linalg": {
+      "patterns": [
+        {
+          "name": "support.function.builtin.modeling.state",
+          "match": "\\b(lm|glm|ridge|vif|pca|kmeans|summary|predict|transpose|inverse|trace|matmul|solve|eigen|svd|nrow|ncol|submatrix)\\b(?=\\s*\\()"
+        }
+      ]
+    },
+    "builtins-hypothesis-tests": {
+      "patterns": [
+        {
+          "name": "support.function.builtin.tests.state",
+          "match": "\\b(t_test|anova|chisq_test|cor_test|normality_test|wilcox_test|kruskal_test|friedman_test|levene_test|ks_test|runs_test|ljung_box|durbin_watson)\\b(?=\\s*\\()"
+        }
+      ]
+    },
+    "builtins-distributions": {
+      "patterns": [
+        {
+          "name": "support.function.builtin.distributions.state",
+          "match": "\\b([dpqr](norm|t|chisq|f|binom|pois|unif|beta|gamma|exp|weibull|logis|cauchy|lnorm|laplace)|digamma|trigamma|beta_func|zeta|set_seed|rand_int|sample|shuffle|train_test_split)\\b(?=\\s*\\()"
+        }
+      ]
+    },
+    "builtins-descriptive-metrics": {
+      "patterns": [
+        {
+          "name": "support.function.builtin.stats.state",
+          "match": "\\b(drop_na|mean|median|var|sd|min|max|sum|quantile|iqr|skewness|kurtosis|zscore|cov|cor|mse|rmse|mae|r2_score|confusion_matrix|accuracy|precision|recall|f1_score|roc_auc)\\b(?=\\s*\\()"
+        }
+      ]
+    },
+    "builtins-data-io": {
+      "patterns": [
+        {
+          "name": "support.function.builtin.data.state",
+          "match": "\\b(print|read_csv|write_csv|copy|get|set|len|type_of|seq|collect|select|head|tail|slice|colnames|describe|fill_na|mutate|rename|drop_cols|sort|unique|value_counts|agg|join|bind_rows|bind_cols|one_hot)\\b(?=\\s*\\()"
+        }
+      ]
+    },
+    "builtins-math-cast-check": {
+      "patterns": [
+        {
+          "name": "support.function.builtin.math.state",
+          "match": "\\b(abs|sqrt|cbrt|log10|log2|ln|ceil|floor|round|trunc|sin|cos|tan|asin|acos|atan|sinh|cosh|tanh|exp|exp2|log1p|erf|erfc|tgamma|lgamma|array|dict|na|numeric|string|bool|matrix|is_array|is_dict|is_na|is_numeric|is_string|is_bool)\\b(?=\\s*\\()"
+        }
+      ]
+    },
+    "function-calls": {
+      "patterns": [
+        {
+          "name": "entity.name.function.call.state",
+          "match": "\\b([a-zA-Z_][a-zA-Z0-9_]*)\\b(?=\\s*\\()"
+        }
+      ]
+    },
+    "operators": {
+      "patterns": [
+        {
+          "name": "keyword.operator.pipeline.state",
+          "match": "(<-|->)"
+        },
+        {
+          "name": "keyword.operator.return-type.state",
+          "match": "@"
+        },
+        {
+          "name": "keyword.operator.comparison.state",
+          "match": "(==|!=|<=|>=|<|>)"
+        },
+        {
+          "name": "keyword.operator.arithmetic.state",
+          "match": "(\\*\\*|\\*|/|%|\\+|-)"
+        },
+        {
+          "name": "keyword.operator.type.union.state",
+          "match": "\\|"
+        },
+        {
+          "name": "keyword.operator.assignment.state",
+          "match": "="
+        }
+      ]
+    },
+    "punctuation": {
+      "patterns": [
+        {
+          "name": "punctuation.terminator.statement.state",
+          "match": ";"
+        },
+        {
+          "name": "punctuation.separator.comma.state",
+          "match": ","
+        },
+        {
+          "name": "punctuation.separator.type.colon.state",
+          "match": ":"
+        }
+      ]
+    },
+    "identifiers": {
+      "patterns": [
+        {
+          "name": "variable.other.state",
+          "match": "\\b[a-zA-Z_][a-zA-Z0-9_]*\\b"
+        }
+      ]
+    }
+  }
+}

@@ -1,0 +1,59 @@
+{
+  "name": "state-lang",
+  "displayName": "statE Statistical Programming Language",
+  "description": "Syntax highlighting, bracket matching, and intelligent code snippets for the statE statistical programming language (.state).",
+  "version": "0.1.0",
+  "publisher": "ferhatgec",
+  "license": "MIT",
+  "author": {
+    "name": "Ferhat Geçdoğan",
+    "url": "https://github.com/ferhatgec/state"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/ferhatgec/state"
+  },
+  "engines": {
+    "vscode": "^1.75.0"
+  },
+  "categories": [
+    "Programming Languages",
+    "Snippets",
+    "Data Science"
+  ],
+  "keywords": [
+    "state",
+    "statistics",
+    "data-science",
+    "pipeline",
+    "econometrics"
+  ],
+  "contributes": {
+    "languages": [
+      {
+        "id": "state",
+        "aliases": [
+          "statE",
+          "state"
+        ],
+        "extensions": [
+          ".state"
+        ],
+        "configuration": "./language-configuration.json"
+      }
+    ],
+    "grammars": [
+      {
+        "language": "state",
+        "scopeName": "source.state",
+        "path": "./syntaxes/state.tmLanguage.json"
+      }
+    ],
+    "snippets": [
+      {
+        "language": "state",
+        "path": "./snippets/state.code-snippets"
+      }
+    ]
+  }
+}
