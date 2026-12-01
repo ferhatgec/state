@@ -5,6 +5,7 @@
 export module unparser;
 
 import std;
+import token_type;
 import tokenizer;
 import parser;
 import type_flag;

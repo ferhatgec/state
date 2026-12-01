@@ -74,8 +74,8 @@ jobs:
             clang-tools-20 \
             libc++-20-dev \
             libc++abi-20-dev
-          if ! command -v cmake >/dev/null 2>&1 || ! cmake --version | awk 'NR==1 { split($3, v, "."); exit !((v[1] > 3) || (v[1] == 3 && v[2] >= 30)) }'; then
-            python3 -m pip install --user --break-system-packages "cmake>=3.31,<4.6"
+          if ! command -v cmake >/dev/null 2>&1 || ! cmake --version | awk 'NR==1 { split($3, v, "."); exit !(v[1] >= 4) }'; then
+            python3 -m pip install --user --break-system-packages "cmake>=4.0,<4.6"
             echo "$HOME/.local/bin" >> "$GITHUB_PATH"
           fi
 
@@ -110,17 +110,21 @@ jobs:
           LIBCXXABI_A="$(find /usr/lib/llvm-20 -name 'libc++abi.a' | head -n 1 || true)"
           LIBCXXEXP_A="$(find /usr/lib/llvm-20 -name 'libc++experimental.a' | head -n 1 || true)"
           if [ -n "$LIBCXX_A" ] && [ -n "$LIBCXXABI_A" ]; then
-            LINKER_FLAGS="-nostdlib++ $LIBCXX_A $LIBCXXABI_A ${LIBCXXEXP_A} -lpthread -lm"
+            EXE_LINKER_FLAGS="-nostdlib++"
+            STD_LIBS="-Wl,--start-group $LIBCXX_A $LIBCXXABI_A ${LIBCXXEXP_A} -Wl,--end-group -lpthread -lm"
           else
-            LINKER_FLAGS="-stdlib=libc++ -lc++abi"
+            EXE_LINKER_FLAGS="-stdlib=libc++"
+            STD_LIBS="-lc++abi"
           fi
           cmake -S . -B build -G Ninja \
             -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_CXX_EXTENSIONS=OFF \
             -DCMAKE_CXX_COMPILER=clang++-20 \
             -DCMAKE_CXX_COMPILER_CLANG_SCAN_DEPS=clang-scan-deps-20 \
             -DCMAKE_CXX_STDLIB_MODULES_JSON="$MODULES_JSON" \
             -DCMAKE_CXX_FLAGS="-stdlib=libc++" \
-            -DCMAKE_EXE_LINKER_FLAGS="$LINKER_FLAGS" \
+            -DCMAKE_EXE_LINKER_FLAGS="$EXE_LINKER_FLAGS" \
+            -DCMAKE_CXX_STANDARD_LIBRARIES="$STD_LIBS" \
             -DSTATE_BUILD_TESTS=ON \
             -DSTATE_ENABLE_NATIVE=OFF
 
@@ -129,27 +133,23 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          LLVM_PREFIX="$(brew --prefix llvm)"
-          MODULES_JSON="$(find "$LLVM_PREFIX" -name 'libc++.modules.json' | head -n 1)"
+          LLVM_PREFIX="$(cd "$(brew --prefix llvm)" && pwd -P)"
+          LIBCXX_DIR="$LLVM_PREFIX/lib/c++"
+          MODULES_JSON="$(find "$LLVM_PREFIX" -name 'libc++.modules.json' | head -n 1 || true)"
           if [ -z "$MODULES_JSON" ]; then
             echo "error: could not locate libc++.modules.json under $LLVM_PREFIX" >&2
+            find "$LLVM_PREFIX" -maxdepth 4 -name '*.json' >&2 || true
             exit 1
-          fi
-          LIBCXX_A="$(find "$LLVM_PREFIX/lib" -name 'libc++.a' | head -n 1 || true)"
-          LIBCXXABI_A="$(find "$LLVM_PREFIX/lib" -name 'libc++abi.a' | head -n 1 || true)"
-          LIBCXXEXP_A="$(find "$LLVM_PREFIX/lib" -name 'libc++experimental.a' | head -n 1 || true)"
-          if [ -n "$LIBCXX_A" ] && [ -n "$LIBCXXABI_A" ]; then
-            LINKER_FLAGS="-nostdlib++ $LIBCXX_A $LIBCXXABI_A ${LIBCXXEXP_A}"
-          else
-            LINKER_FLAGS="-stdlib=libc++ -L$LLVM_PREFIX/lib/c++ -Wl,-rpath,$LLVM_PREFIX/lib/c++ -lc++ -lc++abi"
           fi
           cmake -S . -B build -G Ninja \
             -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_CXX_EXTENSIONS=OFF \
             -DCMAKE_CXX_COMPILER="$LLVM_PREFIX/bin/clang++" \
             -DCMAKE_CXX_COMPILER_CLANG_SCAN_DEPS="$LLVM_PREFIX/bin/clang-scan-deps" \
             -DCMAKE_CXX_STDLIB_MODULES_JSON="$MODULES_JSON" \
-            -DCMAKE_CXX_FLAGS="-stdlib=libc++" \
-            -DCMAKE_EXE_LINKER_FLAGS="$LINKER_FLAGS" \
+            -DCMAKE_CXX_FLAGS="-stdlib=libc++ -D_LIBCPP_DISABLE_AVAILABILITY" \
+            -DCMAKE_EXE_LINKER_FLAGS="-L$LIBCXX_DIR -Wl,-rpath,$LIBCXX_DIR" \
+            -DCMAKE_CXX_STANDARD_LIBRARIES="-lc++ -lc++abi" \
             -DSTATE_BUILD_TESTS=ON \
             -DSTATE_ENABLE_NATIVE=OFF
 
@@ -202,6 +202,32 @@ jobs:
           cp examples/demo.state "$STAGE/examples/"
           cp README.md README_tr.md LICENSE "$STAGE/"
           cp -R vscode-state "$STAGE/vscode-state"
+
+          # Bundle Homebrew libc++ dylibs on macOS so the archive runs standalone
+          if [ "${{ matrix.os }}" = "macos" ]; then
+            BREW_LLVM_PREFIX="$(brew --prefix llvm)"
+            LLVM_PREFIX="$(cd "$BREW_LLVM_PREFIX" && pwd -P)"
+            LIBCXX_DIR="$LLVM_PREFIX/lib/c++"
+            BREW_LIBCXX_DIR="$BREW_LLVM_PREFIX/lib/c++"
+            mkdir -p "$STAGE/lib"
+            for lib in libc++.1.dylib libc++abi.1.dylib; do
+              if [ -f "$LIBCXX_DIR/$lib" ]; then
+                cp -L "$LIBCXX_DIR/$lib" "$STAGE/lib/$lib"
+                chmod 644 "$STAGE/lib/$lib"
+                install_name_tool -id "@rpath/$lib" "$STAGE/lib/$lib"
+              fi
+            done
+            install_name_tool -add_rpath "@executable_path/lib" "$STAGE/state"
+            for prefix in "$LIBCXX_DIR" "$BREW_LIBCXX_DIR"; do
+              install_name_tool -delete_rpath "$prefix" "$STAGE/state" 2>/dev/null || true
+              install_name_tool -change "$prefix/libc++.1.dylib" "@rpath/libc++.1.dylib" "$STAGE/state" 2>/dev/null || true
+              install_name_tool -change "$prefix/libc++abi.1.dylib" "@rpath/libc++abi.1.dylib" "$STAGE/state" 2>/dev/null || true
+              if [ -f "$STAGE/lib/libc++.1.dylib" ]; then
+                install_name_tool -change "$prefix/libc++abi.1.dylib" "@rpath/libc++abi.1.dylib" "$STAGE/lib/libc++.1.dylib" 2>/dev/null || true
+              fi
+            done
+            codesign --force --sign - "$STAGE/lib/"*.dylib "$STAGE/state"
+          fi
 
           # Verify the staged release bundle runs standalone
           if [ "${{ matrix.os }}" = "linux" ]; then

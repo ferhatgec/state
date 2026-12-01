@@ -13,6 +13,11 @@ FetchContent_MakeAvailable(cmake-experimental-uuids)
 
 include(ExperimentalCxxImportStd)
 
+set(CMAKE_CXX_STANDARD 23)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_EXTENSIONS OFF)
+set(CMAKE_CXX_MODULE_STD ON)
+
 project(state VERSION 0.1.0 LANGUAGES CXX)
 
 if(CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64|amd64|i[3-6]86|x86)$")
@@ -29,11 +34,6 @@ option(STATE_ENABLE_NATIVE "Enable -march=native on GCC/Clang (disable for porta
 if(MSVC AND STATE_STATIC_MSVC_RUNTIME)
   set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 endif()
-
-set(CMAKE_CXX_STANDARD 23)
-set(CMAKE_CXX_STANDARD_REQUIRED ON)
-set(CMAKE_CXX_EXTENSIONS OFF)
-set(CMAKE_CXX_MODULE_STD ON)
 
 # Keep third-party dependencies lean and architecture-safe
 set(EIGEN_BUILD_DOC OFF CACHE BOOL "" FORCE)
@@ -72,6 +72,9 @@ add_library(state_core STATIC)
 target_link_libraries(state_core PUBLIC Eigen3::Eigen Boost::math ccssvv::ccssvv)
 target_include_directories(state_core PUBLIC ${boost_math_SOURCE_DIR}/include)
 target_compile_definitions(state_core PUBLIC BOOST_MATH_STANDALONE)
+if(APPLE)
+  target_compile_definitions(state_core PUBLIC _LIBCPP_DISABLE_AVAILABILITY)
+endif()
 
 if(MSVC)
   target_compile_options(state_core PUBLIC /EHsc /Zc:preprocessor /bigobj)

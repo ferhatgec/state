@@ -117,7 +117,7 @@ using Stmt = std::variant<LetStmt, ReturnStmt, ExprStmt>;
 struct Param {
   std::string_view name;
   MaskType type_mask{};
-  Expr default_value{};
+  Expr default_value;
   std::uint32_t line{};
   std::uint32_t column{};
 
