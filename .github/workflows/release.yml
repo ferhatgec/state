@@ -210,9 +210,10 @@ jobs:
             LIBCXX_DIR="$LLVM_PREFIX/lib/c++"
             BREW_LIBCXX_DIR="$BREW_LLVM_PREFIX/lib/c++"
             mkdir -p "$STAGE/lib"
-            for lib in libc++.1.dylib libc++abi.1.dylib; do
-              if [ -f "$LIBCXX_DIR/$lib" ]; then
-                cp -L "$LIBCXX_DIR/$lib" "$STAGE/lib/$lib"
+            for lib in libc++.1.dylib libc++abi.1.dylib libunwind.1.dylib; do
+              libpath="$(find "$LLVM_PREFIX/lib" -name "$lib" | head -n 1 || true)"
+              if [ -n "$libpath" ]; then
+                cp -L "$libpath" "$STAGE/lib/$lib"
                 chmod 644 "$STAGE/lib/$lib"
                 install_name_tool -id "@rpath/$lib" "$STAGE/lib/$lib"
               fi
