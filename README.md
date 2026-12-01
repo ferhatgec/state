@@ -1,8 +1,8 @@
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="./assets/statE-banner-dark.svg">
-    <source media="(prefers-color-scheme: light)" srcset="./assets/statE-banner-light.svg">
-    <img alt="statE" src="./assets/statE-banner-light.svg" width="520">
+    <source media="(prefers-color-scheme: dark)" srcset="./assets/statE-wordmark-dark.svg">
+    <source media="(prefers-color-scheme: light)" srcset="./assets/statE-wordmark-light.svg">
+    <img alt="statE" src="./assets/statE-wordmark-light.svg" width="280">
   </picture>
 </p>
 
