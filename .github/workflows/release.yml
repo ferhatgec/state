@@ -255,6 +255,11 @@ jobs:
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-24.04
     steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
       - name: Download all release archives
         uses: actions/download-artifact@v4
         with:
@@ -270,10 +275,56 @@ jobs:
           sha256sum *.zip *.tar.gz > SHA256SUMS.txt
           cat SHA256SUMS.txt
 
+      - name: Generate release notes
+        shell: bash
+        run: |
+          set -euo pipefail
+          TAG="${{ github.ref_name }}"
+          PREV_TAG="$(git describe --tags --abbrev=0 "${TAG}^" 2>/dev/null || true)"
+
+          if [ -n "$PREV_TAG" ]; then
+            {
+              echo "Release **statE** (\`${TAG}\`)."
+              echo ""
+              echo "### Changes"
+              git log "${PREV_TAG}..${TAG}" --pretty=format:"- %s (%h)" --no-merges
+              echo ""
+            } > release_notes.md
+          else
+            echo "Initial release of **statE** (\`${TAG}\`)." > release_notes.md
+          fi
+
+          {
+            echo ""
+            echo "### Quick Start"
+            echo "Extract the archive for your platform and run:"
+            echo ""
+            echo '```bash'
+            echo "# Windows (PowerShell)"
+            echo '.\state.exe examples\demo.state'
+            echo ""
+            echo "# Linux / macOS"
+            echo "./state examples/demo.state"
+            echo '```'
+            echo ""
+            echo 'On macOS (macOS 15+), if downloaded through a browser, run `xattr -dr com.apple.quarantine .` once before executing.'
+            echo ""
+            echo 'Checksums are available in `SHA256SUMS.txt`.'
+            echo ""
+            if [ -n "$PREV_TAG" ]; then
+              echo "Changelog: https://github.com/${{ github.repository }}/compare/${PREV_TAG}...${TAG}"
+            else
+              echo "Changelog: https://github.com/${{ github.repository }}/commits/${TAG}"
+            fi
+          } >> release_notes.md
+
+          cat release_notes.md
+
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v2
         with:
-          generate_release_notes: true
+          generate_release_notes: false
+          body_path: release_notes.md
           files: |
             artifacts/*.zip
             artifacts/*.tar.gz
