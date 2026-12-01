@@ -409,17 +409,29 @@ cmake --build build
 
 Windows (MSVC) üzerinde `STATE_STATIC_MSVC_RUNTIME` varsayılan olarak açıktır (`/MT`); bu sayede üretilen `state.exe` yalnızca `KERNEL32.dll`'e bağlıdır ve harici MSVC çalışma zamanı DLL'i gerektirmez. Dinamik bağlama (`/MD`) için `-DSTATE_STATIC_MSVC_RUNTIME=OFF` verilebilir.
 
-### Betik Çalıştırma
+### CLI Kullanımı
 
 ```bash
-# Linux / macOS
+# Betiği doğrula ve çalıştır
 ./build/state examples/demo.state
+./build/state run examples/demo.state
 
-# Windows (PowerShell)
-.\build\state.exe .\examples\demo.state
+# Çalıştırmadan yalnızca statik tip ve söz dizimi doğrulaması yap
+./build/state check examples/demo.state
+
+# Unparser ile biçimlendir, AST/token incele, 205 yerleşik fonksiyonu listele
+./build/state fmt examples/demo.state --indent 2
+./build/state ast examples/demo.state
+./build/state tokens examples/demo.state
+./build/state builtins
+./build/state info
+
+# Satır içi kod çalıştır veya standart girdiden ('-') oku
+./build/state -e 'state S(x: numeric) @ numeric { print(x * 2); return x * 2; }; pipeline P { 21 -> S -> Return; };'
+cat examples/demo.state | ./build/state check -
 ```
 
-Derleme sırasında `res/synthetic_data.csv` dosyası `state` yürütülebilir dosyasının yanına kopyalanır. `examples/demo.state` çalıştırılırken `synthetic_data.csv` dosyasının bulunduğu dizinden (örn. `build/`) çalıştırılması gerekir.
+Windows PowerShell'de `./build/state` yerine `.\build\state.exe` kullanın. Derleme sırasında `res/synthetic_data.csv` dosyası `state` yürütülebilir dosyasının yanına kopyalanır; `examples/demo.state` çalıştırılırken `synthetic_data.csv` dosyasının bulunduğu dizinden (örn. `build/`) çalıştırılması gerekir.
 
 ### Birim Testleri
 

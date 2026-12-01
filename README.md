@@ -409,17 +409,29 @@ cmake --build build
 
 On Windows (MSVC), `STATE_STATIC_MSVC_RUNTIME` is `ON` by default (`/MT`), so `state.exe` links statically against the MSVC runtime and only depends on `KERNEL32.dll`. Pass `-DSTATE_STATIC_MSVC_RUNTIME=OFF` to link dynamically (`/MD`).
 
-### Run a Script
+### CLI Usage
 
 ```bash
-# Linux / macOS
+# Validate and run a script
 ./build/state examples/demo.state
+./build/state run examples/demo.state
 
-# Windows (PowerShell)
-.\build\state.exe .\examples\demo.state
+# Statically validate without executing
+./build/state check examples/demo.state
+
+# Format via Unparser, inspect AST or tokens, list all 205 built-ins
+./build/state fmt examples/demo.state --indent 2
+./build/state ast examples/demo.state
+./build/state tokens examples/demo.state
+./build/state builtins
+./build/state info
+
+# Run inline code or read from stdin ('-')
+./build/state -e 'state S(x: numeric) @ numeric { print(x * 2); return x * 2; }; pipeline P { 21 -> S -> Return; };'
+cat examples/demo.state | ./build/state check -
 ```
 
-The build copies `res/synthetic_data.csv` next to the `state` executable. When running `examples/demo.state`, run from a directory containing `synthetic_data.csv` (such as `build/`).
+On Windows PowerShell, invoke `.\build\state.exe` instead of `./build/state`. The build copies `res/synthetic_data.csv` next to the `state` executable, so run `examples/demo.state` from a directory containing `synthetic_data.csv` (such as `build/`).
 
 ### Run Tests
 

@@ -13,7 +13,7 @@ FetchContent_MakeAvailable(cmake-experimental-uuids)
 
 include(ExperimentalCxxImportStd)
 
-project(state LANGUAGES CXX)
+project(state VERSION 0.1.0 LANGUAGES CXX)
 
 option(STATE_STATIC_MSVC_RUNTIME "Statically link the MSVC runtime library (/MT)" ON)
 if(MSVC AND STATE_STATIC_MSVC_RUNTIME)
@@ -93,6 +93,7 @@ target_sources(
 
 add_executable(state src/main.cpp)
 target_link_libraries(state PRIVATE state_core)
+target_compile_definitions(state PRIVATE STATE_VERSION="${PROJECT_VERSION}")
 
 add_custom_command(
   TARGET state POST_BUILD
