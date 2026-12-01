@@ -1,25 +1,25 @@
 # statE Language Support for Visual Studio Code (`vscode-state`)
 
-Official Visual Studio Code extension providing **TextMate syntax highlighting**, **bracket/indentation configuration**, and **30+ statistical & pipeline code snippets** for the **statE** statistical programming language (`.state`).
+Visual Studio Code extension providing TextMate syntax highlighting, bracket/indentation rules, and 30+ code snippets for `.state` files.
 
 ## Features
-- **Full Syntax Highlighting (`syntaxes/state.tmLanguage.json`):**
+- **Syntax highlighting (`syntaxes/state.tmLanguage.json`):**
   - Declarations: `state`, `func`, `pipeline`, `let`, `return`, `Return`
-  - Compile-time type algebra: `any`, `numeric`, `string`, `bool`, `dataframe`, `dict`, `array`, `matrix`, `na` and `@`, `|`, `+`, `-`
-  - Pipeline transitions: `<-`, `->`
-  - Escape sequences (`\n`, `\t`, `\r`, `\\`, `\"`) and `%` format placeholders inside string literals
+  - Type expressions: `any`, `numeric`, `string`, `bool`, `dataframe`, `dict`, `array`, `matrix`, `na` with `@`, `|`, `+`, `-`
+  - Pipeline arrows: `<-`, `->`
+  - Escape sequences (`\n`, `\t`, `\r`, `\\`, `\"`) and `%` placeholders in strings
   - Named function arguments (`key = value`)
-  - All **205 built-in functions** categorized by domain (Data/I/O, Math/Cast/Check, Distributions, Descriptive/Metrics, Hypothesis Tests, Linear Algebra/Models, and TUI/SVG Plotting)
-- **Code Snippets (`snippets/state.code-snippets`):**
+  - All 205 built-in functions grouped by category
+- **Snippets (`snippets/state.code-snippets`):**
   - `skel`, `state`, `func`, `lambda`, `pipeline`, `branchpipe`, `let`, `letna`, `ifelse`, `printf`
   - `read_csv`, `write_csv`, `filter`, `mutate`, `fill_na`, `join`, `agg`
   - `lm`, `glm`, `ridge`, `pca`, `kmeans`, `ttest`, `anova`, `normtest`, `cortest`
   - `plotscatter`, `plotbox`, `plotdiag`, `plotroc`
 
-## Quick Local Installation
+## Local Installation
 
-### Cross-Platform (Windows, Linux, macOS — Python 3)
-Run the included cross-platform installer script (uses only the Python 3 standard library). It automatically detects VS Code, VS Code Insiders, Cursor, and VSCodium extension directories (or creates `~/.vscode/extensions` if none exist):
+### Windows, Linux, macOS (Python 3)
+Uses only the Python 3 standard library. Detects VS Code, VS Code Insiders, Cursor, and VSCodium extension folders automatically (or creates `~/.vscode/extensions` if none exist):
 
 ```bash
 # Linux / macOS
@@ -29,14 +29,13 @@ python3 vscode-state/install.py
 python vscode-state\install.py
 ```
 
-To uninstall later:
+To uninstall:
 
 ```bash
 python3 vscode-state/install.py --uninstall
 ```
 
-### Windows PowerShell (No Python Required)
-Alternatively, on Windows you can run the included PowerShell script:
+### Windows PowerShell (without Python)
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File .\vscode-state\install.ps1

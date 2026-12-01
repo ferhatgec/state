@@ -302,7 +302,7 @@ pipeline ModelingFlow {
 
 ### 7. Dallanan Boru Hatları
 
-Bir ara aşamanın çıktısı adlandırılıp birden fazla bağımsız kola verilebilir. Tam uçtan uca örnek [`examples/demo.state`](./examples/demo.state) dosyasında yer alır:
+Bir ara aşamanın çıktısı adlandırılıp birden fazla bağımsız kola verilebilir. Tam örnek [`examples/demo.state`](./examples/demo.state) dosyasında yer alır:
 
 ```state
 pipeline MarketingMixDemo {
@@ -383,7 +383,7 @@ K-Means (TSS = 62975.4844, BCSS = 46730.5554, WCSS = 16244.9290, BCSS/TSS = 74.2
 │       ├── io.cppm               # CSV okuyucu (ccssvv) ve yazıcı
 │       └── plot.cppm             # Braille TUI ve SVG grafik üreticisi
 ├── tests/                        # 9 CTest paketinde 51 birim testi
-├── examples/demo.state           # Uçtan uca pazarlama karması demosu
+├── examples/demo.state           # Pazarlama karması örnek betiği
 ├── res/synthetic_data.csv        # Demo ve testlerde kullanılan örnek veri seti
 └── vscode-state/                 # VS Code sözdizimi renklendirme ve snippet eklentisi
 ```

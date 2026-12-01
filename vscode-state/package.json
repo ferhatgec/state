@@ -1,7 +1,7 @@
 {
   "name": "state-lang",
   "displayName": "statE Statistical Programming Language",
-  "description": "Syntax highlighting, bracket matching, and intelligent code snippets for the statE statistical programming language (.state).",
+  "description": "Syntax highlighting, bracket matching, and code snippets for the statE programming language (.state).",
   "version": "0.1.0",
   "publisher": "ferhatgec",
   "license": "MIT",

@@ -302,7 +302,7 @@ pipeline ModelingFlow {
 
 ### 7. Branching Pipelines
 
-Intermediate pipeline results can be bound to a name and reused across multiple downstream branches. A full end-to-end example is in [`examples/demo.state`](./examples/demo.state):
+Intermediate pipeline results can be bound to a name and reused across multiple downstream branches. A complete example is in [`examples/demo.state`](./examples/demo.state):
 
 ```state
 pipeline MarketingMixDemo {
@@ -383,7 +383,7 @@ K-Means (TSS = 62975.4844, BCSS = 46730.5554, WCSS = 16244.9290, BCSS/TSS = 74.2
 │       ├── io.cppm               # CSV reader (ccssvv) & writer
 │       └── plot.cppm             # Braille TUI renderer & SVG exporter
 ├── tests/                        # 51 unit tests across 9 CTest suites
-├── examples/demo.state           # End-to-end marketing-mix demo
+├── examples/demo.state           # Marketing-mix example script
 ├── res/synthetic_data.csv        # Sample dataset for demos and tests
 └── vscode-state/                 # VS Code syntax highlighting & snippets
 ```

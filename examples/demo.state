@@ -1,9 +1,6 @@
-# statE Capstone Demo: End-to-End Marketing Mix Analysis
-# Demonstrates strict typing, NA handling, lazy filtering, branching pipelines,
-# assumption & non-parametric tests, OLS/GLM/PCA/K-Means, summary tables,
-# and zero-dependency TUI + vector SVG plots.
+# Marketing mix analysis example using synthetic_data.csv
 
-# Stage 1: Load CSV, drop missing rows, derive analysis features, print overview.
+# Load CSV, drop rows with missing values, and add derived columns.
 state PrepareData(filepath: string) @ dataframe {
   let raw_df: dataframe = read_csv(file = filepath);
   let clean_df: dataframe = drop_na(raw_df, inplace = false);
@@ -36,7 +33,7 @@ state PrepareData(filepath: string) @ dataframe {
   return enriched;
 };
 
-# Branch 1: Exploratory visualization, assumption tests, and non-parametric comparison.
+# Exploratory plots, normality/variance tests, and non-parametric comparison.
 state ExploreAndTest(df: dataframe) @ dict {
   let tv: array    = get(df, cols = "TV_Budget");
   let sales: array = get(df, cols = "Sales");
@@ -91,7 +88,7 @@ state ExploreAndTest(df: dataframe) @ dict {
   return dict(ad = ad_norm, spearman = sp_cor, mann_whitney = mw_test, levene = lev_test);
 };
 
-# Branch 2: Multiple Linear Regression (OLS), econometric summary, VIF, and residual diagnostics.
+# OLS regression, VIF check, and residual diagnostics.
 state RegressionAndDiagnostics(df: dataframe) @ dict {
   let X: matrix = matrix(select(df, cols = array("TV_Budget", "Radio_Budget")));
   let Y: matrix = matrix(select(df, cols = "Sales"));
@@ -119,7 +116,7 @@ state RegressionAndDiagnostics(df: dataframe) @ dict {
   return dict(model = ols_mod, summary = ols_sum, vif = vif_res);
 };
 
-# Branch 3: Logistic Regression (GLM + ROC), PCA, and K-Means clustering.
+# Logistic regression (GLM + ROC), PCA, and K-Means clustering.
 state ClassificationAndUnsupervised(df: dataframe) @ dict {
   # 1. Binomial Logistic Regression: HighSales ~ TV_Budget
   let X_tv: matrix   = matrix(select(df, cols = "TV_Budget"));
@@ -149,7 +146,7 @@ state ClassificationAndUnsupervised(df: dataframe) @ dict {
   return dict(glm = glm_sum, roc = roc_res, pca = pca_sum, kmeans = km_sum);
 };
 
-# Pipeline: CleanData is computed once and fanned out into 3 isolated analysis branches.
+# Compute CleanData once and branch into three analysis states.
 pipeline MarketingMixDemo {
   CleanData <- "synthetic_data.csv" -> PrepareData;
   Explore   <- CleanData -> ExploreAndTest -> Return;
