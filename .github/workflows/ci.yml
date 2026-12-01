@@ -1,0 +1,198 @@
+name: CI
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-and-test:
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: windows-x64
+            os: windows
+            arch: x64
+            runner: windows-2025
+            msvc_arch: x64
+          - name: windows-arm64
+            os: windows
+            arch: arm64
+            runner: windows-11-arm
+            msvc_arch: arm64
+          - name: linux-x64
+            os: linux
+            arch: x64
+            runner: ubuntu-24.04
+          - name: linux-arm64
+            os: linux
+            arch: arm64
+            runner: ubuntu-24.04-arm
+          - name: macos-arm64
+            os: macos
+            arch: arm64
+            runner: macos-15
+          - name: macos-x64
+            os: macos
+            arch: x64
+            runner: macos-15-intel
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up MSVC (${{ matrix.msvc_arch }})
+        if: matrix.os == 'windows'
+        uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: ${{ matrix.msvc_arch }}
+
+      - name: Install Clang 20, libc++, Ninja, and CMake (Linux)
+        if: matrix.os == 'linux'
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo wget -qO /etc/apt/trusted.gpg.d/llvm.asc https://apt.llvm.org/llvm-snapshot.gpg.key
+          echo "deb http://apt.llvm.org/noble/ llvm-toolchain-noble-20 main" | sudo tee /etc/apt/sources.list.d/llvm.list
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            ninja-build \
+            clang-20 \
+            clang-tools-20 \
+            libc++-20-dev \
+            libc++abi-20-dev
+          if ! command -v cmake >/dev/null 2>&1 || ! cmake --version | awk 'NR==1 { split($3, v, "."); exit !((v[1] > 3) || (v[1] == 3 && v[2] >= 30)) }'; then
+            python3 -m pip install --user --break-system-packages "cmake>=3.31,<4.6"
+            echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+          fi
+
+      - name: Install LLVM, CMake, and Ninja (macOS)
+        if: matrix.os == 'macos'
+        shell: bash
+        run: |
+          set -euo pipefail
+          brew install llvm cmake ninja
+
+      - name: Configure CMake (Windows)
+        if: matrix.os == 'windows'
+        shell: pwsh
+        run: |
+          cmake --version
+          ninja --version
+          cmake -S . -B build -G Ninja `
+            -DCMAKE_BUILD_TYPE=Release `
+            -DSTATE_BUILD_TESTS=ON `
+            -DSTATE_STATIC_MSVC_RUNTIME=ON `
+            -DSTATE_ENABLE_NATIVE=OFF
+
+      - name: Configure CMake (Linux)
+        if: matrix.os == 'linux'
+        shell: bash
+        run: |
+          set -euo pipefail
+          cmake --version
+          clang++-20 --version
+          MODULES_JSON="$(find /usr/lib/llvm-20 -name 'libc++.modules.json' | head -n 1)"
+          if [ -z "$MODULES_JSON" ]; then
+            echo "error: could not locate libc++.modules.json under /usr/lib/llvm-20" >&2
+            exit 1
+          fi
+          echo "Using modules manifest: $MODULES_JSON"
+
+          LIBCXX_A="$(find /usr/lib/llvm-20 -name 'libc++.a' | head -n 1 || true)"
+          LIBCXXABI_A="$(find /usr/lib/llvm-20 -name 'libc++abi.a' | head -n 1 || true)"
+          LIBCXXEXP_A="$(find /usr/lib/llvm-20 -name 'libc++experimental.a' | head -n 1 || true)"
+          if [ -n "$LIBCXX_A" ] && [ -n "$LIBCXXABI_A" ]; then
+            LINKER_FLAGS="-nostdlib++ $LIBCXX_A $LIBCXXABI_A ${LIBCXXEXP_A} -lpthread -lm"
+          else
+            LINKER_FLAGS="-stdlib=libc++ -lc++abi"
+          fi
+          echo "Using linker flags: $LINKER_FLAGS"
+
+          cmake -S . -B build -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_CXX_COMPILER=clang++-20 \
+            -DCMAKE_CXX_COMPILER_CLANG_SCAN_DEPS=clang-scan-deps-20 \
+            -DCMAKE_CXX_STDLIB_MODULES_JSON="$MODULES_JSON" \
+            -DCMAKE_CXX_FLAGS="-stdlib=libc++" \
+            -DCMAKE_EXE_LINKER_FLAGS="$LINKER_FLAGS" \
+            -DSTATE_BUILD_TESTS=ON \
+            -DSTATE_ENABLE_NATIVE=OFF
+
+      - name: Configure CMake (macOS)
+        if: matrix.os == 'macos'
+        shell: bash
+        run: |
+          set -euo pipefail
+          LLVM_PREFIX="$(brew --prefix llvm)"
+          cmake --version
+          "$LLVM_PREFIX/bin/clang++" --version
+          MODULES_JSON="$(find "$LLVM_PREFIX" -name 'libc++.modules.json' | head -n 1)"
+          if [ -z "$MODULES_JSON" ]; then
+            echo "error: could not locate libc++.modules.json under $LLVM_PREFIX" >&2
+            exit 1
+          fi
+          echo "Using modules manifest: $MODULES_JSON"
+
+          LIBCXX_A="$(find "$LLVM_PREFIX/lib" -name 'libc++.a' | head -n 1 || true)"
+          LIBCXXABI_A="$(find "$LLVM_PREFIX/lib" -name 'libc++abi.a' | head -n 1 || true)"
+          LIBCXXEXP_A="$(find "$LLVM_PREFIX/lib" -name 'libc++experimental.a' | head -n 1 || true)"
+          if [ -n "$LIBCXX_A" ] && [ -n "$LIBCXXABI_A" ]; then
+            LINKER_FLAGS="-nostdlib++ $LIBCXX_A $LIBCXXABI_A ${LIBCXXEXP_A}"
+          else
+            LINKER_FLAGS="-stdlib=libc++ -L$LLVM_PREFIX/lib/c++ -Wl,-rpath,$LLVM_PREFIX/lib/c++ -lc++ -lc++abi"
+          fi
+          echo "Using linker flags: $LINKER_FLAGS"
+
+          cmake -S . -B build -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_CXX_COMPILER="$LLVM_PREFIX/bin/clang++" \
+            -DCMAKE_CXX_COMPILER_CLANG_SCAN_DEPS="$LLVM_PREFIX/bin/clang-scan-deps" \
+            -DCMAKE_CXX_STDLIB_MODULES_JSON="$MODULES_JSON" \
+            -DCMAKE_CXX_FLAGS="-stdlib=libc++" \
+            -DCMAKE_EXE_LINKER_FLAGS="$LINKER_FLAGS" \
+            -DSTATE_BUILD_TESTS=ON \
+            -DSTATE_ENABLE_NATIVE=OFF
+
+      - name: Build
+        run: cmake --build build --parallel
+
+      - name: Run Unit Test Suite (CTest)
+        run: ctest --test-dir build --output-on-failure
+
+      - name: CLI Smoke Tests & Dependency Check (Windows)
+        if: matrix.os == 'windows'
+        shell: pwsh
+        run: |
+          .\build\state.exe --version
+          .\build\state.exe info
+          .\build\state.exe check examples\demo.state
+          dumpbin /dependents .\build\state.exe
+          Push-Location build
+          .\state.exe ..\examples\demo.state | Out-Null
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if (-not (Test-Path demo_scatter.svg)) { throw "demo_scatter.svg was not generated" }
+          Pop-Location
+
+      - name: CLI Smoke Tests & Dependency Check (Unix)
+        if: matrix.os != 'windows'
+        shell: bash
+        run: |
+          set -euo pipefail
+          ./build/state --version
+          ./build/state info
+          ./build/state check examples/demo.state
+          if [ "${{ matrix.os }}" = "linux" ]; then
+            ldd ./build/state
+          else
+            otool -L ./build/state
+          fi
+          (cd build && ./state ../examples/demo.state >/dev/null && test -f demo_scatter.svg)

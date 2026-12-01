@@ -1,0 +1,253 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    name: Build & Test (${{ matrix.name }})
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: windows-x64
+            os: windows
+            arch: x64
+            runner: windows-2025
+            msvc_arch: x64
+            archive: zip
+          - name: windows-arm64
+            os: windows
+            arch: arm64
+            runner: windows-11-arm
+            msvc_arch: arm64
+            archive: zip
+          - name: linux-x64
+            os: linux
+            arch: x64
+            runner: ubuntu-24.04
+            archive: tar.gz
+          - name: linux-arm64
+            os: linux
+            arch: arm64
+            runner: ubuntu-24.04-arm
+            archive: tar.gz
+          - name: macos-arm64
+            os: macos
+            arch: arm64
+            runner: macos-15
+            archive: tar.gz
+          - name: macos-x64
+            os: macos
+            arch: x64
+            runner: macos-15-intel
+            archive: tar.gz
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up MSVC (${{ matrix.msvc_arch }})
+        if: matrix.os == 'windows'
+        uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: ${{ matrix.msvc_arch }}
+
+      - name: Install Clang 20, libc++, Ninja, and CMake (Linux)
+        if: matrix.os == 'linux'
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo wget -qO /etc/apt/trusted.gpg.d/llvm.asc https://apt.llvm.org/llvm-snapshot.gpg.key
+          echo "deb http://apt.llvm.org/noble/ llvm-toolchain-noble-20 main" | sudo tee /etc/apt/sources.list.d/llvm.list
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            ninja-build \
+            clang-20 \
+            clang-tools-20 \
+            libc++-20-dev \
+            libc++abi-20-dev
+          if ! command -v cmake >/dev/null 2>&1 || ! cmake --version | awk 'NR==1 { split($3, v, "."); exit !((v[1] > 3) || (v[1] == 3 && v[2] >= 30)) }'; then
+            python3 -m pip install --user --break-system-packages "cmake>=3.31,<4.6"
+            echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+          fi
+
+      - name: Install LLVM, CMake, and Ninja (macOS)
+        if: matrix.os == 'macos'
+        shell: bash
+        run: |
+          set -euo pipefail
+          brew install llvm cmake ninja
+
+      - name: Configure CMake (Windows)
+        if: matrix.os == 'windows'
+        shell: pwsh
+        run: |
+          cmake -S . -B build -G Ninja `
+            -DCMAKE_BUILD_TYPE=Release `
+            -DSTATE_BUILD_TESTS=ON `
+            -DSTATE_STATIC_MSVC_RUNTIME=ON `
+            -DSTATE_ENABLE_NATIVE=OFF
+
+      - name: Configure CMake (Linux)
+        if: matrix.os == 'linux'
+        shell: bash
+        run: |
+          set -euo pipefail
+          MODULES_JSON="$(find /usr/lib/llvm-20 -name 'libc++.modules.json' | head -n 1)"
+          if [ -z "$MODULES_JSON" ]; then
+            echo "error: could not locate libc++.modules.json under /usr/lib/llvm-20" >&2
+            exit 1
+          fi
+          LIBCXX_A="$(find /usr/lib/llvm-20 -name 'libc++.a' | head -n 1 || true)"
+          LIBCXXABI_A="$(find /usr/lib/llvm-20 -name 'libc++abi.a' | head -n 1 || true)"
+          LIBCXXEXP_A="$(find /usr/lib/llvm-20 -name 'libc++experimental.a' | head -n 1 || true)"
+          if [ -n "$LIBCXX_A" ] && [ -n "$LIBCXXABI_A" ]; then
+            LINKER_FLAGS="-nostdlib++ $LIBCXX_A $LIBCXXABI_A ${LIBCXXEXP_A} -lpthread -lm"
+          else
+            LINKER_FLAGS="-stdlib=libc++ -lc++abi"
+          fi
+          cmake -S . -B build -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_CXX_COMPILER=clang++-20 \
+            -DCMAKE_CXX_COMPILER_CLANG_SCAN_DEPS=clang-scan-deps-20 \
+            -DCMAKE_CXX_STDLIB_MODULES_JSON="$MODULES_JSON" \
+            -DCMAKE_CXX_FLAGS="-stdlib=libc++" \
+            -DCMAKE_EXE_LINKER_FLAGS="$LINKER_FLAGS" \
+            -DSTATE_BUILD_TESTS=ON \
+            -DSTATE_ENABLE_NATIVE=OFF
+
+      - name: Configure CMake (macOS)
+        if: matrix.os == 'macos'
+        shell: bash
+        run: |
+          set -euo pipefail
+          LLVM_PREFIX="$(brew --prefix llvm)"
+          MODULES_JSON="$(find "$LLVM_PREFIX" -name 'libc++.modules.json' | head -n 1)"
+          if [ -z "$MODULES_JSON" ]; then
+            echo "error: could not locate libc++.modules.json under $LLVM_PREFIX" >&2
+            exit 1
+          fi
+          LIBCXX_A="$(find "$LLVM_PREFIX/lib" -name 'libc++.a' | head -n 1 || true)"
+          LIBCXXABI_A="$(find "$LLVM_PREFIX/lib" -name 'libc++abi.a' | head -n 1 || true)"
+          LIBCXXEXP_A="$(find "$LLVM_PREFIX/lib" -name 'libc++experimental.a' | head -n 1 || true)"
+          if [ -n "$LIBCXX_A" ] && [ -n "$LIBCXXABI_A" ]; then
+            LINKER_FLAGS="-nostdlib++ $LIBCXX_A $LIBCXXABI_A ${LIBCXXEXP_A}"
+          else
+            LINKER_FLAGS="-stdlib=libc++ -L$LLVM_PREFIX/lib/c++ -Wl,-rpath,$LLVM_PREFIX/lib/c++ -lc++ -lc++abi"
+          fi
+          cmake -S . -B build -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_CXX_COMPILER="$LLVM_PREFIX/bin/clang++" \
+            -DCMAKE_CXX_COMPILER_CLANG_SCAN_DEPS="$LLVM_PREFIX/bin/clang-scan-deps" \
+            -DCMAKE_CXX_STDLIB_MODULES_JSON="$MODULES_JSON" \
+            -DCMAKE_CXX_FLAGS="-stdlib=libc++" \
+            -DCMAKE_EXE_LINKER_FLAGS="$LINKER_FLAGS" \
+            -DSTATE_BUILD_TESTS=ON \
+            -DSTATE_ENABLE_NATIVE=OFF
+
+      - name: Build
+        run: cmake --build build --parallel
+
+      - name: Run Unit Test Suite (CTest)
+        run: ctest --test-dir build --output-on-failure
+
+      - name: Package Release Archive (Windows)
+        if: matrix.os == 'windows'
+        shell: pwsh
+        run: |
+          $tag = "${{ github.ref_name }}"
+          $pkg = "statE-$tag-${{ matrix.name }}"
+          $stage = Join-Path "dist" $pkg
+          New-Item -ItemType Directory -Force -Path $stage, (Join-Path $stage "examples") | Out-Null
+
+          Copy-Item "build\state.exe" $stage
+          Copy-Item "res\synthetic_data.csv" $stage
+          Copy-Item "examples\demo.state" (Join-Path $stage "examples")
+          Copy-Item "README.md", "README_tr.md", "LICENSE" $stage
+          Copy-Item -Recurse "vscode-state" (Join-Path $stage "vscode-state")
+
+          # Verify the staged release bundle runs standalone
+          dumpbin /dependents (Join-Path $stage "state.exe")
+          Push-Location $stage
+          .\state.exe --version
+          .\state.exe info
+          .\state.exe examples\demo.state | Out-Null
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Remove-Item -Force demo_*.svg
+          Pop-Location
+
+          Compress-Archive -Path $stage -DestinationPath "dist\$pkg.zip" -Force
+
+      - name: Package Release Archive (Unix)
+        if: matrix.os != 'windows'
+        shell: bash
+        run: |
+          set -euo pipefail
+          TAG="${{ github.ref_name }}"
+          PKG="statE-${TAG}-${{ matrix.name }}"
+          STAGE="dist/${PKG}"
+          mkdir -p "$STAGE/examples"
+
+          cp build/state "$STAGE/state"
+          chmod +x "$STAGE/state"
+          cp res/synthetic_data.csv "$STAGE/"
+          cp examples/demo.state "$STAGE/examples/"
+          cp README.md README_tr.md LICENSE "$STAGE/"
+          cp -R vscode-state "$STAGE/vscode-state"
+
+          # Verify the staged release bundle runs standalone
+          if [ "${{ matrix.os }}" = "linux" ]; then
+            ldd "$STAGE/state"
+          else
+            otool -L "$STAGE/state"
+          fi
+          (cd "$STAGE" && ./state --version && ./state info && ./state examples/demo.state >/dev/null && rm -f demo_*.svg)
+
+          tar -C dist -czf "dist/${PKG}.tar.gz" "$PKG"
+
+      - name: Upload Release Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-${{ matrix.name }}
+          path: |
+            dist/*.zip
+            dist/*.tar.gz
+          if-no-files-found: error
+
+  publish:
+    name: Publish GitHub Release
+    needs: build
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Download all release archives
+        uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+          pattern: release-*
+          merge-multiple: true
+
+      - name: Generate SHA256 checksums
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd artifacts
+          sha256sum *.zip *.tar.gz > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          generate_release_notes: true
+          files: |
+            artifacts/*.zip
+            artifacts/*.tar.gz
+            artifacts/SHA256SUMS.txt

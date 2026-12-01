@@ -394,9 +394,9 @@ K-Means (TSS = 62975.4844, BCSS = 46730.5554, WCSS = 16244.9290, BCSS/TSS = 74.2
 
 ### Requirements
 
-- C++23 compiler with C++ modules and `import std` support (MSVC 19.40+ / VS 2022+, Clang 19+, or GCC 15+)
+- C++23 compiler with C++ modules and `import std` support (MSVC 19.40+ / VS 2022+, Clang 20+ with `libc++`, or GCC 15+)
 - CMake 3.30+ and Ninja
-- x86-64 CPU with AVX2
+- x86-64 (AVX2 enabled by default) or ARM64 (SWAR CSV scanner fallback)
 
 Dependencies (`Eigen 5.0.1`, `Boost.Math 1.92.0` standalone, `ccssvv`, and `cmake-experimental-uuids`) are fetched automatically via CMake `FetchContent`.
 
@@ -407,7 +407,11 @@ cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
 cmake --build build
 ```
 
-On Windows (MSVC), `STATE_STATIC_MSVC_RUNTIME` is `ON` by default (`/MT`), so `state.exe` links statically against the MSVC runtime and only depends on `KERNEL32.dll`. Pass `-DSTATE_STATIC_MSVC_RUNTIME=OFF` to link dynamically (`/MD`).
+Useful CMake options:
+- `STATE_STATIC_MSVC_RUNTIME` (`ON` by default on Windows/MSVC): links `/MT` so `state.exe` only depends on `KERNEL32.dll`.
+- `STATE_ENABLE_AVX2` (`ON` on x86-64, `OFF` on ARM64): enables AVX2 instructions and SIMD CSV scanning.
+- `STATE_ENABLE_NATIVE` (`OFF` by default): enables `-march=native` on GCC/Clang for local-only builds.
+- `STATE_BUILD_TESTS` (`ON` by default): builds the `state_tests` unit test runner.
 
 ### CLI Usage
 

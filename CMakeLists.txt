@@ -1,4 +1,4 @@
-cmake_minimum_required(VERSION 3.30..4.4.0)
+cmake_minimum_required(VERSION 3.30..4.5.0)
 
 set(FETCHCONTENT_UPDATES_DISCONNECTED ON)
 
@@ -15,7 +15,17 @@ include(ExperimentalCxxImportStd)
 
 project(state VERSION 0.1.0 LANGUAGES CXX)
 
+if(CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64|amd64|i[3-6]86|x86)$")
+  set(STATE_IS_X86 TRUE)
+else()
+  set(STATE_IS_X86 FALSE)
+endif()
+
+option(STATE_BUILD_TESTS "Build the statE unit test suite" ${PROJECT_IS_TOP_LEVEL})
 option(STATE_STATIC_MSVC_RUNTIME "Statically link the MSVC runtime library (/MT)" ON)
+option(STATE_ENABLE_AVX2 "Enable AVX2 instructions on x86/x86_64 targets" ${STATE_IS_X86})
+option(STATE_ENABLE_NATIVE "Enable -march=native on GCC/Clang (disable for portable releases)" OFF)
+
 if(MSVC AND STATE_STATIC_MSVC_RUNTIME)
   set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 endif()
@@ -25,19 +35,29 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 set(CMAKE_CXX_MODULE_STD ON)
 
+# Keep third-party dependencies lean and architecture-safe
+set(EIGEN_BUILD_DOC OFF CACHE BOOL "" FORCE)
+set(EIGEN_BUILD_TESTING OFF CACHE BOOL "" FORCE)
+set(EIGEN_BUILD_PKGCONFIG OFF CACHE BOOL "" FORCE)
+set(EIGEN_BUILD_BLAS OFF CACHE BOOL "" FORCE)
+set(EIGEN_BUILD_LAPACK OFF CACHE BOOL "" FORCE)
+
+if(NOT STATE_IS_X86 OR NOT STATE_ENABLE_AVX2)
+  set(CSV_ENABLE_AVX2 OFF CACHE BOOL "" FORCE)
+endif()
+set(CSV_ENABLE_NATIVE ${STATE_ENABLE_NATIVE} CACHE BOOL "" FORCE)
+
 FetchContent_Declare(
   eigen
-  GIT_REPOSITORY https://gitlab.com/libeigen/eigen.git/
+  URL https://gitlab.com/libeigen/eigen/-/archive/5.0.1/eigen-5.0.1.tar.gz
   SOURCE_DIR ${CMAKE_CURRENT_SOURCE_DIR}/libs/eigen
-  GIT_TAG bc3b39870ecb690a623a3f49149a358b95c5781d # https://gitlab.com/libeigen/eigen/-/tags/5.0.1
-  GIT_SHALLOW TRUE
+  DOWNLOAD_EXTRACT_TIMESTAMP TRUE
 )
 FetchContent_Declare(
   boost_math
-  GIT_REPOSITORY https://github.com/boostorg/math
+  URL https://github.com/boostorg/math/archive/f12be767c04d9499aaa6f88b22d5f1b464c1c27a.tar.gz
   SOURCE_DIR ${CMAKE_CURRENT_SOURCE_DIR}/libs/boost_math
-  GIT_TAG f12be767c04d9499aaa6f88b22d5f1b464c1c27a # https://github.com/boostorg/math/releases/tag/boost-1.92.0
-  GIT_SHALLOW TRUE
+  DOWNLOAD_EXTRACT_TIMESTAMP TRUE
 )
 FetchContent_Declare(
   ccssvv
@@ -48,21 +68,24 @@ FetchContent_Declare(
 )
 FetchContent_MakeAvailable(eigen boost_math ccssvv)
 
-option(STATE_BUILD_TESTS "Build the statE unit test suite" ${PROJECT_IS_TOP_LEVEL})
-
 add_library(state_core STATIC)
 target_link_libraries(state_core PUBLIC Eigen3::Eigen Boost::math ccssvv::ccssvv)
 target_include_directories(state_core PUBLIC ${boost_math_SOURCE_DIR}/include)
 target_compile_definitions(state_core PUBLIC BOOST_MATH_STANDALONE)
 
 if(MSVC)
-  target_compile_options(state_core PUBLIC /arch:AVX2 /EHsc /Zc:preprocessor /bigobj)
+  target_compile_options(state_core PUBLIC /EHsc /Zc:preprocessor /bigobj)
+  if(STATE_IS_X86 AND STATE_ENABLE_AVX2)
+    target_compile_options(state_core PUBLIC /arch:AVX2)
+  endif()
 elseif(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
-  target_compile_options(
-    state_core PUBLIC
-    -mavx2
-    $<$<NOT:$<CONFIG:Debug>>:-O3 -march=native>
-  )
+  if(STATE_IS_X86 AND STATE_ENABLE_AVX2)
+    target_compile_options(state_core PUBLIC -mavx2)
+  endif()
+  if(STATE_ENABLE_NATIVE)
+    target_compile_options(state_core PUBLIC $<$<NOT:$<CONFIG:Debug>>:-march=native>)
+  endif()
+  target_compile_options(state_core PUBLIC $<$<NOT:$<CONFIG:Debug>>:-O3>)
 endif()
 
 target_sources(

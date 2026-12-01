@@ -394,9 +394,9 @@ K-Means (TSS = 62975.4844, BCSS = 46730.5554, WCSS = 16244.9290, BCSS/TSS = 74.2
 
 ### Gereksinimler
 
-- C++23 modülleri ve `import std` destekli derleyici (MSVC 19.40+ / VS 2022+, Clang 19+ veya GCC 15+)
+- C++23 modülleri ve `import std` destekli derleyici (MSVC 19.40+ / VS 2022+, `libc++` ile Clang 20+ veya GCC 15+)
 - CMake 3.30+ ve Ninja
-- AVX2 destekli x86-64 işlemci
+- x86-64 (AVX2 varsayılan olarak açık) veya ARM64 (SWAR CSV tarayıcı)
 
 Bağımlılıklar (`Eigen 5.0.1`, `Boost.Math 1.92.0` standalone, `ccssvv` ve `cmake-experimental-uuids`) CMake `FetchContent` ile otomatik indirilir.
 
@@ -407,7 +407,11 @@ cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
 cmake --build build
 ```
 
-Windows (MSVC) üzerinde `STATE_STATIC_MSVC_RUNTIME` varsayılan olarak açıktır (`/MT`); bu sayede üretilen `state.exe` yalnızca `KERNEL32.dll`'e bağlıdır ve harici MSVC çalışma zamanı DLL'i gerektirmez. Dinamik bağlama (`/MD`) için `-DSTATE_STATIC_MSVC_RUNTIME=OFF` verilebilir.
+CMake seçenekleri:
+- `STATE_STATIC_MSVC_RUNTIME` (Windows/MSVC üzerinde varsayılan `ON`): `/MT` ile bağlar; üretilen `state.exe` yalnızca `KERNEL32.dll`'e bağlıdır.
+- `STATE_ENABLE_AVX2` (x86-64 üzerinde `ON`, ARM64 üzerinde `OFF`): AVX2 komutlarını ve SIMD CSV taramasını etkinleştirir.
+- `STATE_ENABLE_NATIVE` (varsayılan `OFF`): yalnızca yerel derlemeler için GCC/Clang'da `-march=native` ekler.
+- `STATE_BUILD_TESTS` (varsayılan `ON`): `state_tests` birim test çalıştırıcısını derler.
 
 ### CLI Kullanımı
 
