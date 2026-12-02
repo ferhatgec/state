@@ -1240,7 +1240,8 @@ class Registry {
     register_fn(
       builtin_kws(Svd), linalg::svd_fn, TF::Dict, {{"input", TF::Matrix}}
     );
-    // lm(x: matrix, y: matrix, intercept: bool = true, cluster: array = na) @ dict
+    // lm(x: matrix, y: matrix, intercept: bool = true, cluster: array = na) @
+    // dict
     register_fn(
       builtin_kws(Lm),
       linalg::lm_fn,

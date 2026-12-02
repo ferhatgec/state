@@ -20,7 +20,7 @@ using state::runtime_value::SemanticError;
 
 class SemanticValidator {
   struct FuncSignature {
-    std::vector<Param> const* ordered_params{nullptr};
+    ParamRange params{};
     std::unordered_map<std::string_view, MaskType> required_params;
     std::unordered_map<std::string_view, MaskType> default_params;
     MaskType return_type_mask{std::to_underlying(TypeFlag::Any)};
@@ -33,6 +33,7 @@ class SemanticValidator {
   std::vector<std::unordered_map<std::string_view, MaskType>> scopes_;
   std::vector<MaskType> return_type_stack_;
   std::vector<SemanticError> errors_;
+  AstArena const* ast_{nullptr};
   std::string_view source_;
   builtins::Registry const& registry_;
 
@@ -50,18 +51,19 @@ class SemanticValidator {
     scopes_.clear();
     return_type_stack_.clear();
     errors_.clear();
+    ast_ = nullptr;
     source_ = {};
   }
 
-  [[nodiscard]] auto validate(
-    std::vector<Decl> const& ast, std::string_view source = ""
-  ) -> std::expected<void, std::span<SemanticError const>> {
+  [[nodiscard]] auto validate(AstArena const& ast, std::string_view source = "")
+    -> std::expected<void, std::span<SemanticError const>> {
     flush();
+    ast_ = &ast;
     source_ = source;
 
     using enum ErrorCode;
 
-    for(auto const& decl : ast) {
+    for(auto const& decl : ast.decls()) {
       if(auto const* st = std::get_if<StateDecl>(&decl)) {
         auto sig = build_signature(st->name, st->lambda);
         if(registry_.contains(st->name)) {
@@ -146,10 +148,11 @@ class SemanticValidator {
       );
     }
 
-    for(auto const& decl : ast) {
+    for(auto const& decl : ast.decls()) {
       std::visit([this](auto&& d) -> void { validate_decl(d); }, decl);
     }
 
+    ast_ = nullptr;
     if(!errors_.empty()) {
       return std::unexpected(std::span<SemanticError const>{errors_});
     }
@@ -177,17 +180,19 @@ class SemanticValidator {
   }
 
   [[nodiscard]] auto build_signature(
-    std::string_view decl_name, LambdaExpr const& lambda
+    std::string_view decl_name, LambdaExprIndex lambda_idx
   ) -> FuncSignature {
+    auto const& lambda = ast_->lambda(lambda_idx);
+    auto const params = ast_->params(lambda);
     FuncSignature sig{
-      .ordered_params = &lambda.params,
+      .params = lambda.params,
       .required_params = {},
       .default_params = {},
       .return_type_mask = lambda.return_type_mask,
       .has_explicit_input = false,
     };
 
-    for(auto const& param : lambda.params) {
+    for(auto const& param : params) {
       if(
         sig.required_params.contains(param.name) ||
         sig.default_params.contains(param.name)
@@ -219,11 +224,15 @@ class SemanticValidator {
 
   auto validate_lambda_params_and_body(
     std::string_view decl_name,
-    LambdaExpr const& lambda,
+    LambdaExprIndex lambda_idx,
     std::uint32_t line = 0U,
     std::uint32_t column = 0U
   ) -> void {
-    for(auto const& param : lambda.params) {
+    auto const& lambda = ast_->lambda(lambda_idx);
+    auto const params = ast_->params(lambda);
+    auto const body = ast_->body(lambda);
+
+    for(auto const& param : params) {
       if(!param.has_default())
         continue;
 
@@ -247,19 +256,19 @@ class SemanticValidator {
     }
 
     std::unordered_map<std::string_view, MaskType> local_scope;
-    local_scope.reserve(lambda.params.size());
-    for(auto const& param : lambda.params) {
+    local_scope.reserve(params.size());
+    for(auto const& param : params) {
       local_scope[param.name] = param.type_mask;
     }
 
     return_type_stack_.push_back(lambda.return_type_mask);
     scopes_.push_back(std::move(local_scope));
     bool has_return = false;
-    for(auto const& stmt : lambda.body) {
-      if(std::holds_alternative<ReturnStmt>(*stmt)) {
+    for(auto const& stmt : body) {
+      if(std::holds_alternative<ReturnStmt>(stmt)) {
         has_return = true;
       }
-      validate_stmt(*stmt);
+      validate_stmt(stmt);
     }
     scopes_.pop_back();
     return_type_stack_.pop_back();
@@ -282,7 +291,8 @@ class SemanticValidator {
   }
 
   auto validate_decl(StateDecl const& state) -> void {
-    if(state.lambda.params.empty()) {
+    auto const& lambda = ast_->lambda(state.lambda);
+    if(lambda.params.empty()) {
       record_error(
         ErrorCode::InvalidStateCall,
         state.line,
@@ -292,7 +302,7 @@ class SemanticValidator {
         state.name
       );
     }
-    if(state.lambda.return_type_mask == std::to_underlying(TypeFlag::Na)) {
+    if(lambda.return_type_mask == std::to_underlying(TypeFlag::Na)) {
       record_error(
         ErrorCode::InvalidStateCall,
         state.line,
@@ -316,15 +326,16 @@ class SemanticValidator {
 
   auto validate_decl(PipelineDecl const& pipeline) -> void {
     scopes_.emplace_back();
-    for(auto const& trans : pipeline.transitions) {
+    for(auto const& trans : ast_->transitions(pipeline)) {
+      auto const init_args = ast_->initial_args(trans);
       std::vector<MaskType> current_masks;
-      current_masks.reserve(trans.initial_args.size());
-      for(auto const& arg : trans.initial_args) {
-        validate_expr(arg);
-        current_masks.push_back(infer_expr_type(arg));
+      current_masks.reserve(init_args.size());
+      for(auto const arg_idx : init_args) {
+        validate_expr(arg_idx);
+        current_masks.push_back(infer_expr_type(arg_idx));
       }
 
-      for(auto const& call : trans.function_chain) {
+      for(auto const& call : ast_->function_chain(trans)) {
         if(call == "Return") {
           break;
         }
@@ -344,10 +355,10 @@ class SemanticValidator {
         }
 
         auto const& sig = st_it->second;
+        auto const ast_params = ast_->params(sig.params);
         auto const provided_count = current_masks.size();
         auto const min_count = sig.required_params.size();
-        auto const max_count =
-          sig.ordered_params ? sig.ordered_params->size() : min_count;
+        auto const max_count = ast_params.size();
         if(provided_count < min_count || provided_count > max_count) {
           record_error(
             ErrorCode::MissingArgument,
@@ -362,8 +373,7 @@ class SemanticValidator {
             pipeline.name,
             provided_count
           );
-        } else if(sig.ordered_params) {
-          auto const& ast_params = *sig.ordered_params;
+        } else {
           if(provided_count == min_count) {
             auto data_idx = 0UZ;
             for(auto const& param : ast_params) {
@@ -477,14 +487,36 @@ class SemanticValidator {
     validate_expr(stmt.expr);
   }
 
-  auto validate_expr(Expr const& expr) -> void {
-    std::visit([this](auto&& e) -> void { validate_expr_impl(e); }, expr);
+  auto validate_expr(ExprIndex idx) -> void {
+    switch(idx.kind()) {
+      case ExprKind::Empty:
+      case ExprKind::Number:
+      case ExprKind::String:
+      case ExprKind::BoolFalse:
+      case ExprKind::BoolTrue:
+        return;
+      case ExprKind::Variable:
+        validate_variable(ast_->variable(idx));
+        return;
+      case ExprKind::Binary:
+        validate_binary(ast_->binary(idx));
+        return;
+      case ExprKind::Unary:
+        validate_unary(ast_->unary(idx));
+        return;
+      case ExprKind::Lambda: {
+        auto const lam_idx = AstArena::lambda_index(idx);
+        (void)build_signature("anonymous", lam_idx);
+        validate_lambda_params_and_body("anonymous", lam_idx);
+        return;
+      }
+      case ExprKind::Call:
+        validate_call(ast_->call(idx));
+        return;
+    }
   }
 
-  auto validate_expr_impl(std::monostate const&) -> void {}
-  auto validate_expr_impl(LiteralExpr const&) -> void {}
-
-  auto validate_expr_impl(VariableExpr const& expr) -> void {
+  auto validate_variable(VariableExpr const& expr) -> void {
     if(
       lookup_var_type(expr.name).has_value() ||
       declared_funcs_.contains(expr.name) || registry_.contains(expr.name)
@@ -501,47 +533,42 @@ class SemanticValidator {
     );
   }
 
-  auto validate_expr_impl(std::unique_ptr<BinaryExpr> const& expr) -> void {
-    validate_expr(expr->left);
-    validate_expr(expr->right);
-    MaskType const l_mask = infer_expr_type(expr->left);
-    MaskType const r_mask = infer_expr_type(expr->right);
+  auto validate_binary(BinaryExpr const& expr) -> void {
+    validate_expr(expr.left);
+    validate_expr(expr.right);
+    MaskType const l_mask = infer_expr_type(expr.left);
+    MaskType const r_mask = infer_expr_type(expr.right);
     if(
       l_mask != 0 && r_mask != 0 &&
-      infer_binary_mask(expr->op.type, l_mask, r_mask) == 0
+      infer_binary_mask(expr.op, l_mask, r_mask) == 0
     ) {
       record_error(
         ErrorCode::TypeMismatch,
-        expr->op.line,
-        expr->op.column,
-        expr->op.spelling,
+        expr.line,
+        expr.column,
+        to_string(expr.op),
         "operator '{}' is not supported between '{}' and '{}'.",
-        expr->op.spelling,
+        expr.op,
         mask_to_string(l_mask),
         mask_to_string(r_mask)
       );
     }
   }
 
-  auto validate_expr_impl(std::unique_ptr<UnaryExpr> const& expr) -> void {
-    validate_expr(expr->right);
-    MaskType const r_mask = infer_expr_type(expr->right);
-    if(r_mask != 0 && infer_unary_mask(expr->op.type, r_mask) == 0) {
+  auto validate_unary(UnaryExpr const& expr) -> void {
+    validate_expr(expr.right);
+    MaskType const r_mask = infer_expr_type(expr.right);
+    if(r_mask != 0 && infer_unary_mask(expr.op, r_mask) == 0) {
       record_error(
         ErrorCode::TypeMismatch,
-        expr->op.line,
-        expr->op.column,
-        expr->op.spelling,
+        expr.line,
+        expr.column,
+        to_string(expr.op),
         "unary operator '{}' is not supported for type '{}'.",
-        expr->op.spelling,
+        expr.op,
         mask_to_string(r_mask)
       );
     }
-  }
-
-  auto validate_expr_impl(std::unique_ptr<LambdaExpr> const& expr) -> void {
-    (void)build_signature("anonymous", *expr);
-    validate_lambda_params_and_body("anonymous", *expr);
   }
 
   auto validate_builtin_call(CallExpr const& expr, Callable const& builtin_fn)
@@ -555,10 +582,11 @@ class SemanticValidator {
       specs, [](ParamSpec const& p) { return p.name == "input"; }
     );
 
+    auto const args = ast_->arguments(expr);
     std::unordered_set<std::string_view> provided_params;
-    provided_params.reserve(expr.arguments.size());
+    provided_params.reserve(args.size());
 
-    for(auto const& arg : expr.arguments) {
+    for(auto const& arg : args) {
       std::string_view target_name = arg.name;
       if(target_name == "input" && !has_explicit_input && !specs.empty()) {
         target_name = specs[0].name;
@@ -624,71 +652,73 @@ class SemanticValidator {
     }
   }
 
-  auto validate_expr_impl(std::unique_ptr<CallExpr> const& expr) -> void {
-    for(auto const& [name, value] : expr->arguments) {
+  auto validate_call(CallExpr const& expr) -> void {
+    auto const args = ast_->arguments(expr);
+
+    for(auto const& [name, value] : args) {
       validate_expr(value);
     }
 
-    if(declared_states_.contains(expr->function_name)) {
+    if(declared_states_.contains(expr.function_name)) {
       record_error(
         ErrorCode::InvalidStateCall,
-        expr->line,
-        expr->column,
-        expr->function_name,
+        expr.line,
+        expr.column,
+        expr.function_name,
         "cannot call state '{}' from inside a function/state.",
-        expr->function_name
+        expr.function_name
       );
       return;
     }
 
     if(
-      auto const reg_it = registry_.find(expr->function_name);
+      auto const reg_it = registry_.find(expr.function_name);
       reg_it != registry_.end()
     ) {
-      validate_builtin_call(*expr, *reg_it->second);
+      validate_builtin_call(expr, *reg_it->second);
       return;
     }
 
-    if(auto const var_mask = lookup_var_type(expr->function_name)) {
+    if(auto const var_mask = lookup_var_type(expr.function_name)) {
       if((*var_mask & std::to_underlying(TypeFlag::Func)) != 0) {
         return;
       }
       record_error(
         ErrorCode::NotInvocable,
-        expr->line,
-        expr->column,
-        expr->function_name,
+        expr.line,
+        expr.column,
+        expr.function_name,
         "symbol '{}' of type '{}' is not invocable.",
-        expr->function_name,
+        expr.function_name,
         mask_to_string(*var_mask)
       );
       return;
     }
 
-    auto const it = declared_funcs_.find(expr->function_name);
+    auto const it = declared_funcs_.find(expr.function_name);
     if(it == declared_funcs_.end()) {
       record_error(
         ErrorCode::UndefinedSymbol,
-        expr->line,
-        expr->column,
-        expr->function_name,
+        expr.line,
+        expr.column,
+        expr.function_name,
         "undefined function '{}'.",
-        expr->function_name
+        expr.function_name
       );
       return;
     }
 
     auto const& sig = it->second;
+    auto const sig_params = ast_->params(sig.params);
     std::unordered_set<std::string_view> provided_params;
-    provided_params.reserve(expr->arguments.size());
+    provided_params.reserve(args.size());
 
-    for(auto const& arg : expr->arguments) {
+    for(auto const& arg : args) {
       std::string_view target_name = arg.name;
       if(
-        target_name == "input" && !sig.has_explicit_input &&
-        sig.ordered_params && !sig.ordered_params->empty()
+        target_name == "input" && !sig.has_explicit_input && !sig_params.empty()
       ) {
-        target_name = (*sig.ordered_params)[0].name;
+        target_name = sig_params[0].name;
       }
 
       MaskType expected_mask{0};
@@ -705,11 +735,11 @@ class SemanticValidator {
       } else {
         record_error(
           ErrorCode::UnknownArgument,
-          expr->line,
-          expr->column,
-          expr->function_name,
+          expr.line,
+          expr.column,
+          expr.function_name,
           "function '{}' has no parameter named '{}'.",
-          expr->function_name,
+          expr.function_name,
           arg.name
         );
         continue;
@@ -718,12 +748,12 @@ class SemanticValidator {
       if(!provided_params.insert(target_name).second) {
         record_error(
           ErrorCode::DuplicateArgument,
-          expr->line,
-          expr->column,
-          expr->function_name,
+          expr.line,
+          expr.column,
+          expr.function_name,
           "parameter '{}' is provided multiple times in call to '{}'.",
           target_name,
-          expr->function_name
+          expr.function_name
         );
         continue;
       }
@@ -732,28 +762,28 @@ class SemanticValidator {
       if(arg_mask != 0 && (expected_mask & arg_mask) == 0) {
         record_error(
           ErrorCode::TypeMismatch,
-          expr->line,
-          expr->column,
-          expr->function_name,
+          expr.line,
+          expr.column,
+          expr.function_name,
           "argument '{}' in call to '{}' expects type '{}', but given '{}'.",
           target_name,
-          expr->function_name,
+          expr.function_name,
           mask_to_string(expected_mask),
           mask_to_string(arg_mask)
         );
       }
     }
 
-    for(auto const& param : *sig.ordered_params) {
+    for(auto const& param : sig_params) {
       if(!param.has_default() && !provided_params.contains(param.name)) {
         record_error(
           ErrorCode::MissingArgument,
-          expr->line,
-          expr->column,
-          expr->function_name,
+          expr.line,
+          expr.column,
+          expr.function_name,
           "missing required argument '{}' in call to function '{}'.",
           param.name,
-          expr->function_name
+          expr.function_name
         );
       }
     }
@@ -881,75 +911,59 @@ class SemanticValidator {
     return result;
   }
 
-  [[nodiscard]] auto infer_expr_type(Expr const& expr) const -> MaskType {
-    return std::visit(
-      [this](auto const& e) -> MaskType { return infer_expr_type_impl(e); },
-      expr
-    );
-  }
-
-  [[nodiscard]] auto infer_expr_type_impl(std::monostate const&) const noexcept
-    -> MaskType {
-    return std::to_underlying(TypeFlag::Na);
-  }
-
-  [[nodiscard]] auto infer_expr_type_impl(
-    LiteralExpr const& expr
-  ) const noexcept -> MaskType {
-    if(std::holds_alternative<double>(expr.value))
-      return std::to_underlying(TypeFlag::Numeric);
-    if(std::holds_alternative<std::string_view>(expr.value))
-      return std::to_underlying(TypeFlag::String);
-    return std::to_underlying(TypeFlag::Bool);
-  }
-
-  [[nodiscard]] auto infer_expr_type_impl(
-    VariableExpr const& expr
-  ) const noexcept -> MaskType {
-    if(auto const mask = lookup_var_type(expr.name))
-      return *mask;
-    if(declared_funcs_.contains(expr.name) || registry_.contains(expr.name)) {
-      return std::to_underlying(TypeFlag::Func);
-    }
-    return std::to_underlying(TypeFlag::Any);
-  }
-
-  [[nodiscard]] auto infer_expr_type_impl(
-    std::unique_ptr<LambdaExpr> const&
-  ) const noexcept -> MaskType {
-    return std::to_underlying(TypeFlag::Func);
-  }
-
-  [[nodiscard]] auto infer_expr_type_impl(
-    std::unique_ptr<UnaryExpr> const& expr
-  ) const -> MaskType {
-    return infer_unary_mask(expr->op.type, infer_expr_type(expr->right));
-  }
-
-  [[nodiscard]] auto infer_expr_type_impl(
-    std::unique_ptr<BinaryExpr> const& expr
-  ) const -> MaskType {
-    return infer_binary_mask(
-      expr->op.type, infer_expr_type(expr->left), infer_expr_type(expr->right)
-    );
-  }
-
-  [[nodiscard]] auto infer_expr_type_impl(
-    std::unique_ptr<CallExpr> const& expr
-  ) const -> MaskType {
-    if(
-      auto const it = registry_.find(expr->function_name); it != registry_.end()
-    ) {
-      return it->second->return_type_mask();
-    }
-    if(lookup_var_type(expr->function_name).has_value()) {
-      return std::to_underlying(TypeFlag::Any);
-    }
-    if(
-      auto const it = declared_funcs_.find(expr->function_name);
-      it != declared_funcs_.end()
-    ) {
-      return it->second.return_type_mask;
+  [[nodiscard]] auto infer_expr_type(ExprIndex idx) const -> MaskType {
+    switch(idx.kind()) {
+      case ExprKind::Empty:
+        return std::to_underlying(TypeFlag::Na);
+      case ExprKind::Number:
+        return std::to_underlying(TypeFlag::Numeric);
+      case ExprKind::String:
+        return std::to_underlying(TypeFlag::String);
+      case ExprKind::BoolFalse:
+      case ExprKind::BoolTrue:
+        return std::to_underlying(TypeFlag::Bool);
+      case ExprKind::Variable: {
+        auto const& expr = ast_->variable(idx);
+        if(auto const mask = lookup_var_type(expr.name))
+          return *mask;
+        if(
+          declared_funcs_.contains(expr.name) || registry_.contains(expr.name)
+        ) {
+          return std::to_underlying(TypeFlag::Func);
+        }
+        return std::to_underlying(TypeFlag::Any);
+      }
+      case ExprKind::Lambda:
+        return std::to_underlying(TypeFlag::Func);
+      case ExprKind::Unary: {
+        auto const& expr = ast_->unary(idx);
+        return infer_unary_mask(expr.op, infer_expr_type(expr.right));
+      }
+      case ExprKind::Binary: {
+        auto const& expr = ast_->binary(idx);
+        return infer_binary_mask(
+          expr.op, infer_expr_type(expr.left), infer_expr_type(expr.right)
+        );
+      }
+      case ExprKind::Call: {
+        auto const& expr = ast_->call(idx);
+        if(
+          auto const it = registry_.find(expr.function_name);
+          it != registry_.end()
+        ) {
+          return it->second->return_type_mask();
+        }
+        if(lookup_var_type(expr.function_name).has_value()) {
+          return std::to_underlying(TypeFlag::Any);
+        }
+        if(
+          auto const it = declared_funcs_.find(expr.function_name);
+          it != declared_funcs_.end()
+        ) {
+          return it->second.return_type_mask;
+        }
+        return std::to_underlying(TypeFlag::Any);
+      }
     }
     return std::to_underlying(TypeFlag::Any);
   }

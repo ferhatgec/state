@@ -59,13 +59,15 @@ class Environment {
 };
 
 class UserCallable : public Callable {
-  LambdaExpr const* lambda_{nullptr};
+  LambdaExprIndex lambda_idx_{};
+  AstArena const* ast_{nullptr};
   std::string func_name_;
   std::shared_ptr<Environment> closure_;
   class Interpreter* interpreter_{nullptr};
 
   std::vector<RuntimeValue> fixed_defaults_;
   std::size_t required_count_{0UZ};
+  MaskType return_type_mask_{std::to_underlying(TypeFlag::Any)};
   std::string_view first_param_name_;
   bool has_explicit_input_param_{false};
   bool has_any_defaults_{false};
@@ -89,19 +91,25 @@ class UserCallable : public Callable {
 
  public:
   UserCallable(
-    LambdaExpr const* lambda,
+    LambdaExprIndex lambda_idx,
+    AstArena const* ast,
     std::string name,
     std::shared_ptr<Environment> closure,
     Interpreter* interpreter
   )
-      : lambda_{lambda},
+      : lambda_idx_{lambda_idx},
+        ast_{ast},
         func_name_{std::move(name)},
         closure_{std::move(closure)},
-        interpreter_{interpreter},
-        first_param_name_{
-          lambda && !lambda->params.empty() ? lambda->params[0].name : ""} {
-    if(lambda_) {
-      for(auto const& p : lambda_->params) {
+        interpreter_{interpreter} {
+    if(ast_ && lambda_idx_.is_valid()) {
+      auto const& lam = ast_->lambda(lambda_idx_);
+      return_type_mask_ = lam.return_type_mask;
+      auto const params = ast_->params(lam);
+      if(!params.empty()) {
+        first_param_name_ = params[0].name;
+      }
+      for(auto const& p : params) {
         if(p.name == "input")
           has_explicit_input_param_ = true;
         if(p.has_default())
@@ -114,8 +122,8 @@ class UserCallable : public Callable {
 
   [[nodiscard]] auto bind_defaults() -> Expected<void>;
 
-  [[nodiscard]] auto get_lambda() const noexcept -> LambdaExpr const* {
-    return lambda_;
+  [[nodiscard]] auto lambda_index() const noexcept -> LambdaExprIndex {
+    return lambda_idx_;
   }
 
   [[nodiscard]] auto required_count() const noexcept -> std::size_t {
@@ -127,8 +135,7 @@ class UserCallable : public Callable {
   }
 
   [[nodiscard]] auto return_type_mask() const noexcept -> MaskType override {
-    return lambda_ ? lambda_->return_type_mask
-                   : std::to_underlying(TypeFlag::Any);
+    return return_type_mask_;
   }
 
   [[nodiscard]] auto call(ArgsMap const& args)
@@ -142,6 +149,7 @@ class UserCallable : public Callable {
 class Interpreter {
   std::shared_ptr<Environment> globals_;
   Registry const& registry_;
+  AstArena const* ast_{nullptr};
   std::string_view source_;
 
   // clang-format off
@@ -163,20 +171,26 @@ class Interpreter {
         registry_{registry},
         source_{source} {}
 
-  [[nodiscard]] auto execute(std::vector<Decl> const& ast) -> Expected<void> {
+  [[nodiscard]] auto execute(AstArena const& ast) -> Expected<void> {
+    ast_ = &ast;
+    auto const decls = ast.decls();
     std::vector<std::shared_ptr<UserCallable>> registered_callables;
-    registered_callables.reserve(ast.size());
+    registered_callables.reserve(decls.size());
 
-    for(auto const& decl : ast) {
+    for(auto const& decl : decls) {
       if(auto const* state_decl = std::get_if<StateDecl>(&decl)) {
         auto callable = std::make_shared<UserCallable>(
-          &state_decl->lambda, std::string(state_decl->name), globals_, this
+          state_decl->lambda,
+          ast_,
+          std::string(state_decl->name),
+          globals_,
+          this
         );
         globals_->define(state_decl->name, LambdaType{callable});
         registered_callables.push_back(std::move(callable));
       } else if(auto const* fn_decl = std::get_if<FuncDecl>(&decl)) {
         auto callable = std::make_shared<UserCallable>(
-          &fn_decl->lambda, std::string(fn_decl->name), globals_, this
+          fn_decl->lambda, ast_, std::string(fn_decl->name), globals_, this
         );
         globals_->define(fn_decl->name, LambdaType{callable});
         registered_callables.push_back(std::move(callable));
@@ -188,7 +202,7 @@ class Interpreter {
         return res;
     }
 
-    for(auto const& decl : ast) {
+    for(auto const& decl : decls) {
       if(auto const* pipe_decl = std::get_if<PipelineDecl>(&decl)) {
         if(auto res = execute_pipeline(*pipe_decl); !res)
           return res;
@@ -198,8 +212,7 @@ class Interpreter {
   }
 
   [[nodiscard]] auto evaluate_block(
-    std::vector<std::unique_ptr<Stmt>> const& body,
-    std::shared_ptr<Environment> env
+    StmtRange body_range, std::shared_ptr<Environment> env
   ) -> Expected<RuntimeValue> {
     struct EnvGuard {
       Interpreter* interp{nullptr};
@@ -213,8 +226,8 @@ class Interpreter {
 
     EnvGuard guard(this, std::move(env));
 
-    for(auto const& stmt : body) {
-      auto stmt_res = execute_stmt(*stmt);
+    for(auto const& stmt : ast_->body(body_range)) {
+      auto stmt_res = execute_stmt(stmt);
       if(!stmt_res) {
         return std::unexpected(std::move(stmt_res.error()));
       }
@@ -227,7 +240,7 @@ class Interpreter {
   }
 
   [[nodiscard]] auto evaluate_expr(
-    Expr const& expr, std::shared_ptr<Environment> env
+    ExprIndex expr, std::shared_ptr<Environment> env
   ) -> Expected<RuntimeValue> {
     struct EnvGuard {
       Interpreter* interp{nullptr};
@@ -248,8 +261,9 @@ class Interpreter {
 
   [[nodiscard]] auto get_pipeline_var(std::string_view name) const noexcept
     -> RuntimeValue const* {
-    if(auto const it = pipeline_memory_.find(name);
-       it != pipeline_memory_.end()) {
+    if(
+      auto const it = pipeline_memory_.find(name); it != pipeline_memory_.end()
+    ) {
       return &it->second;
     }
     return nullptr;
@@ -348,10 +362,10 @@ class Interpreter {
 
   // unary operations with vector/matrix broadcasting and NA propagation
   [[nodiscard]] static auto eval_unary_val(
-    Token const& op, RuntimeValue const& val
+    TokenType op, RuntimeValue const& val
   ) -> Expected<RuntimeValue> {
     if(std::holds_alternative<NaType>(val)) {
-      if(op.type == TokenType::OpMinus || op.type == TokenType::KwNot)
+      if(op == TokenType::OpMinus || op == TokenType::KwNot)
         return RuntimeValue{NaType{}};
     }
 
@@ -366,7 +380,7 @@ class Interpreter {
       return RuntimeValue{std::move(res_arr)};
     }
 
-    if(op.type == TokenType::OpMinus) {
+    if(op == TokenType::OpMinus) {
       if(auto const* n = std::get_if<NumericType>(&val))
         return RuntimeValue{-*n};
       if(auto const* m = std::get_if<MatrixType>(&val))
@@ -379,7 +393,7 @@ class Interpreter {
       );
     }
 
-    if(op.type == TokenType::KwNot) {
+    if(op == TokenType::KwNot) {
       if(auto const* b = std::get_if<BooleanType>(&val))
         return RuntimeValue{!*b};
 
@@ -391,16 +405,14 @@ class Interpreter {
     }
 
     return make_error(
-      ErrorCode::UnsupportedOperator,
-      "unsupported unary operator '{}'.",
-      op.spelling
+      ErrorCode::UnsupportedOperator, "unsupported unary operator '{}'.", op
     );
   }
 
   // binary operations with strict typing
   // (implicit promotion prohibited)
   [[nodiscard]] static auto eval_binary_val(
-    Token const& op, RuntimeValue const& left, RuntimeValue const& right
+    TokenType op, RuntimeValue const& left, RuntimeValue const& right
   ) -> Expected<RuntimeValue> {
     // array broadcasting (array op array, array op scalar, scalar op array)
     auto const* l_arr = std::get_if<ArrayType>(&left);
@@ -413,7 +425,7 @@ class Interpreter {
         return make_error(
           ErrorCode::DimensionMismatch,
           "array lengths must match for element-wise '{}' ({} vs {}).",
-          op.spelling,
+          op,
           l_vec.size(),
           r_vec.size()
         );
@@ -439,7 +451,7 @@ class Interpreter {
         return make_error(
           ErrorCode::InvalidArgumentType,
           "operator '{}' is not supported between 'array' and '{}'.",
-          op.spelling,
+          op,
           runtime_type_name(right)
         );
       }
@@ -464,7 +476,7 @@ class Interpreter {
         return make_error(
           ErrorCode::InvalidArgumentType,
           "operator '{}' is not supported between '{}' and 'array'.",
-          op.spelling,
+          op,
           runtime_type_name(left)
         );
       }
@@ -491,14 +503,14 @@ class Interpreter {
         return make_error(
           ErrorCode::DimensionMismatch,
           "matrix dimensions must agree for '{}' ({}x{} vs {}x{}).",
-          op.spelling,
+          op,
           lm.rows(),
           lm.cols(),
           rm.rows(),
           rm.cols()
         );
       }
-      switch(op.type) {
+      switch(op) {
         case TokenType::OpPlus:
           return RuntimeValue{std::make_shared<Eigen::MatrixXd>(lm + rm)};
         case TokenType::OpMinus:
@@ -525,7 +537,7 @@ class Interpreter {
           return make_error(
             ErrorCode::UnsupportedOperator,
             "operator '{}' is not supported between matrices.",
-            op.spelling
+            op
           );
       }
     }
@@ -533,7 +545,7 @@ class Interpreter {
     if(l_mat && std::holds_alternative<NumericType>(right)) {
       auto const& lm = **l_mat;
       double const s = std::get<NumericType>(right);
-      switch(op.type) {
+      switch(op) {
         case TokenType::OpPlus:
           return RuntimeValue{
             std::make_shared<Eigen::MatrixXd>((lm.array() + s).matrix())};
@@ -556,7 +568,7 @@ class Interpreter {
           return make_error(
             ErrorCode::UnsupportedOperator,
             "operator '{}' is not supported between 'matrix' and 'numeric'.",
-            op.spelling
+            op
           );
       }
     }
@@ -564,7 +576,7 @@ class Interpreter {
     if(std::holds_alternative<NumericType>(left) && r_mat) {
       double const s = std::get<NumericType>(left);
       auto const& rm = **r_mat;
-      switch(op.type) {
+      switch(op) {
         case TokenType::OpPlus:
           return RuntimeValue{
             std::make_shared<Eigen::MatrixXd>((s + rm.array()).matrix())};
@@ -588,7 +600,7 @@ class Interpreter {
           return make_error(
             ErrorCode::UnsupportedOperator,
             "operator '{}' is not supported between 'numeric' and 'matrix'.",
-            op.spelling
+            op
           );
       }
     }
@@ -599,20 +611,20 @@ class Interpreter {
     bool const l_na = std::holds_alternative<NaType>(left);
     bool const r_na = std::holds_alternative<NaType>(right);
 
-    if(op.type == TokenType::KwAnd || op.type == TokenType::KwOr) {
+    if(op == TokenType::KwAnd || op == TokenType::KwOr) {
       if(lb && rb) {
-        return RuntimeValue{op.type == TokenType::KwAnd ? (*lb && *rb)
-                                                        : (*lb || *rb)};
+        return RuntimeValue{op == TokenType::KwAnd ? (*lb && *rb)
+                                                   : (*lb || *rb)};
       }
       // Kleene three valued logic with NA
       // (only when the other operand is bool or na)
       if((lb || l_na) && (rb || r_na)) {
-        if(op.type == TokenType::KwAnd) {
+        if(op == TokenType::KwAnd) {
           if((lb && !*lb) || (rb && !*rb))
             return RuntimeValue{false}; // false and na == false
           return RuntimeValue{NaType{}};
         }
-        if(op.type == TokenType::KwOr) {
+        if(op == TokenType::KwOr) {
           if((lb && *lb) || (rb && *rb))
             return RuntimeValue{true}; // true or na == true
           return RuntimeValue{NaType{}};
@@ -622,21 +634,21 @@ class Interpreter {
         ErrorCode::InvalidArgumentType,
         "logical operator '{}' requires 'bool' operands, but got '{}' and "
         "'{}'.",
-        op.spelling,
+        op,
         runtime_type_name(left),
         runtime_type_name(right)
       );
     }
 
     if(lb && rb) {
-      if(op.type == TokenType::OpEqual)
+      if(op == TokenType::OpEqual)
         return RuntimeValue{*lb == *rb};
-      if(op.type == TokenType::OpNotEqual)
+      if(op == TokenType::OpNotEqual)
         return RuntimeValue{*lb != *rb};
       return make_error(
         ErrorCode::InvalidArgumentType,
         "operator '{}' is not supported between 'bool' operands.",
-        op.spelling
+        op
       );
     }
 
@@ -647,7 +659,7 @@ class Interpreter {
     auto const* ls = std::get_if<StringType>(&left);
     auto const* rs = std::get_if<StringType>(&right);
     if(ls && rs) {
-      switch(op.type) {
+      switch(op) {
         case TokenType::OpPlus:
           return RuntimeValue{*ls + *rs};
         case TokenType::OpEqual:
@@ -666,7 +678,7 @@ class Interpreter {
           return make_error(
             ErrorCode::UnsupportedOperator,
             "operator '{}' is not supported between 'string' operands.",
-            op.spelling
+            op
           );
       }
     }
@@ -676,7 +688,7 @@ class Interpreter {
     auto const* rn = std::get_if<NumericType>(&right);
 
     if(ln && rn) {
-      return apply_numeric_op(op.type, *ln, *rn);
+      return apply_numeric_op(op, *ln, *rn);
     }
 
     // propagate na only when paired with numeric or na
@@ -689,7 +701,7 @@ class Interpreter {
     }
     if(
       ((ls && r_na) || (l_na && rs) || (lb && r_na) || (l_na && rb)) &&
-      (op.type == TokenType::OpEqual || op.type == TokenType::OpNotEqual)
+      (op == TokenType::OpEqual || op == TokenType::OpNotEqual)
     ) {
       return RuntimeValue{NaType{}};
     }
@@ -704,7 +716,7 @@ class Interpreter {
       ErrorCode::InvalidArgumentType,
       "operator '{}' is not supported between '{}' and '{}' (implicit type "
       "promotion is forbidden).",
-      op.spelling,
+      op,
       runtime_type_name(left),
       runtime_type_name(right)
     );
@@ -714,10 +726,10 @@ class Interpreter {
     -> Expected<void> {
     std::println("\n[pipeline {}]", pipeline.name);
 
-    for(auto const& trans : pipeline.transitions) {
+    for(auto const& trans : ast_->transitions(pipeline)) {
       std::vector<RuntimeValue> current_data{};
-      for(auto const& arg_expr : trans.initial_args) {
-        if(auto const* var_expr = std::get_if<VariableExpr>(&arg_expr)) {
+      for(auto const arg_idx : ast_->initial_args(trans)) {
+        if(auto const* var_expr = ast_->get_expr_if<VariableExpr>(arg_idx)) {
           if(
             auto const it = pipeline_memory_.find(var_expr->name);
             it != pipeline_memory_.end()
@@ -726,13 +738,13 @@ class Interpreter {
             continue;
           }
         }
-        auto eval_res = evaluate(arg_expr);
+        auto eval_res = evaluate(arg_idx);
         if(!eval_res)
           return std::unexpected(std::move(eval_res.error()));
         current_data.push_back(std::move(*eval_res));
       }
 
-      for(auto const& state_name : trans.function_chain) {
+      for(auto const& state_name : ast_->function_chain(trans)) {
         if(state_name == "Return")
           break;
 
@@ -769,7 +781,7 @@ class Interpreter {
         }
 
         ArgsMap args{};
-        auto const& ast_params = user_state->get_lambda()->params;
+        auto const ast_params = ast_->params(user_state->lambda_index());
         auto const req_count = user_state->required_count();
 
         if(
@@ -857,34 +869,33 @@ class Interpreter {
     return std::nullopt;
   }
 
-  [[nodiscard]] auto evaluate(Expr const& expr) -> Expected<RuntimeValue> {
-    return std::visit(
-      [this](auto&& e) -> Expected<RuntimeValue> { return evaluate_impl(e); },
-      expr
-    );
-  }
-
-  [[nodiscard]] auto evaluate_impl(NaType const&) -> Expected<RuntimeValue> {
+  [[nodiscard]] auto evaluate(ExprIndex idx) -> Expected<RuntimeValue> {
+    switch(idx.kind()) {
+      case ExprKind::Empty:
+        return RuntimeValue{NaType{}};
+      case ExprKind::Number:
+        return RuntimeValue{ast_->number(idx)};
+      case ExprKind::String:
+        return RuntimeValue{StringType{ast_->string(idx)}};
+      case ExprKind::BoolFalse:
+        return RuntimeValue{false};
+      case ExprKind::BoolTrue:
+        return RuntimeValue{true};
+      case ExprKind::Variable:
+        return evaluate_variable(ast_->variable(idx));
+      case ExprKind::Binary:
+        return evaluate_binary(ast_->binary(idx));
+      case ExprKind::Unary:
+        return evaluate_unary(ast_->unary(idx));
+      case ExprKind::Lambda:
+        return evaluate_lambda(AstArena::lambda_index(idx));
+      case ExprKind::Call:
+        return evaluate_call(ast_->call(idx));
+    }
     return RuntimeValue{NaType{}};
   }
 
-  [[nodiscard]] auto evaluate_impl(LiteralExpr const& expr)
-    -> Expected<RuntimeValue> {
-    return std::visit(
-      [](auto const& v) -> Expected<RuntimeValue> {
-        if constexpr(
-          std::is_same_v<std::decay_t<decltype(v)>, std::string_view>
-        ) {
-          return RuntimeValue{StringType{v}};
-        } else {
-          return RuntimeValue{v};
-        }
-      },
-      expr.value
-    );
-  }
-
-  [[nodiscard]] auto evaluate_impl(VariableExpr const& expr)
+  [[nodiscard]] auto evaluate_variable(VariableExpr const& expr)
     -> Expected<RuntimeValue> {
     if(auto const* val = globals_->get(expr.name)) {
       return *val;
@@ -901,72 +912,73 @@ class Interpreter {
     return err;
   }
 
-  [[nodiscard]] auto evaluate_impl(std::unique_ptr<BinaryExpr> const& expr)
+  [[nodiscard]] auto evaluate_binary(BinaryExpr const& expr)
     -> Expected<RuntimeValue> {
-    auto left_res = evaluate(expr->left);
+    auto left_res = evaluate(expr.left);
     if(!left_res)
       return left_res;
 
     if(auto const* lb = std::get_if<BooleanType>(&*left_res)) {
-      if(expr->op.type == TokenType::KwAnd && !*lb)
+      if(expr.op == TokenType::KwAnd && !*lb)
         return RuntimeValue{false};
-      if(expr->op.type == TokenType::KwOr && *lb)
+      if(expr.op == TokenType::KwOr && *lb)
         return RuntimeValue{true};
     }
 
-    auto right_res = evaluate(expr->right);
+    auto right_res = evaluate(expr.right);
     if(!right_res)
       return right_res;
 
-    auto res = eval_binary_val(expr->op, *left_res, *right_res);
+    auto res = eval_binary_val(expr.op, *left_res, *right_res);
     if(!res) {
       res.error().attach_location(
-        expr->op.line, expr->op.column, expr->op.spelling, source_
+        expr.line, expr.column, to_string(expr.op), source_
       );
     }
     return res;
   }
 
-  [[nodiscard]] auto evaluate_impl(std::unique_ptr<UnaryExpr> const& expr)
+  [[nodiscard]] auto evaluate_unary(UnaryExpr const& expr)
     -> Expected<RuntimeValue> {
-    auto right_res = evaluate(expr->right);
+    auto right_res = evaluate(expr.right);
     if(!right_res)
       return right_res;
 
-    auto res = eval_unary_val(expr->op, *right_res);
+    auto res = eval_unary_val(expr.op, *right_res);
     if(!res) {
       res.error().attach_location(
-        expr->op.line, expr->op.column, expr->op.spelling, source_
+        expr.line, expr.column, to_string(expr.op), source_
       );
     }
     return res;
   }
 
-  [[nodiscard]] auto evaluate_impl(std::unique_ptr<LambdaExpr> const& expr)
+  [[nodiscard]] auto evaluate_lambda(LambdaExprIndex idx)
     -> Expected<RuntimeValue> {
     auto callable =
-      std::make_shared<UserCallable>(expr.get(), "anonymous", globals_, this);
+      std::make_shared<UserCallable>(idx, ast_, "anonymous", globals_, this);
     if(auto res = callable->bind_defaults(); !res)
       return std::unexpected(std::move(res.error()));
     return RuntimeValue{LambdaType{std::move(callable)}};
   }
 
-  [[nodiscard]] auto evaluate_impl(std::unique_ptr<CallExpr> const& expr)
+  [[nodiscard]] auto evaluate_call(CallExpr const& expr)
     -> Expected<RuntimeValue> {
+    auto const args = ast_->arguments(expr);
     LambdaType callable;
 
-    if(auto it = registry_.find(expr->function_name); it != registry_.end()) {
+    if(auto it = registry_.find(expr.function_name); it != registry_.end()) {
       callable = it->second;
     } else {
-      auto const* potential_func = globals_->get(expr->function_name);
+      auto const* potential_func = globals_->get(expr.function_name);
       if(!potential_func) {
         auto err = make_error(
           ErrorCode::UndefinedSymbol,
           "undefined function '{}'.",
-          expr->function_name
+          expr.function_name
         );
         err.error().attach_location(
-          expr->line, expr->column, expr->function_name, source_
+          expr.line, expr.column, expr.function_name, source_
         );
         return err;
       }
@@ -975,10 +987,10 @@ class Interpreter {
         auto err = make_error(
           ErrorCode::NotInvocable,
           "symbol '{}' is not invocable.",
-          expr->function_name
+          expr.function_name
         );
         err.error().attach_location(
-          expr->line, expr->column, expr->function_name, source_
+          expr.line, expr.column, expr.function_name, source_
         );
         return err;
       }
@@ -987,8 +999,8 @@ class Interpreter {
 
     if(auto* user_fn = dynamic_cast<UserCallable*>(callable.get())) {
       std::vector<std::pair<std::string_view, RuntimeValue>> eval_args;
-      eval_args.reserve(expr->arguments.size());
-      for(auto const& arg : expr->arguments) {
+      eval_args.reserve(args.size());
+      for(auto const& arg : args) {
         auto val_res = evaluate(arg.value);
         if(!val_res)
           return val_res;
@@ -997,7 +1009,7 @@ class Interpreter {
       auto call_res = user_fn->call_span(eval_args);
       if(!call_res) {
         call_res.error().attach_location(
-          expr->line, expr->column, expr->function_name, source_
+          expr.line, expr.column, expr.function_name, source_
         );
       }
       return call_res;
@@ -1011,7 +1023,7 @@ class Interpreter {
       !std::ranges::any_of(specs, [](ParamSpec const& s) {
         return s.name == "input";
       });
-    for(auto const& arg : expr->arguments) {
+    for(auto const& arg : args) {
       std::string key;
       if(arg.name.empty()) {
         key = std::format("_{}", auto_idx++);
@@ -1029,7 +1041,7 @@ class Interpreter {
     auto call_res = callable->call(evaluated_args);
     if(!call_res) {
       call_res.error().attach_location(
-        expr->line, expr->column, expr->function_name, source_
+        expr.line, expr.column, expr.function_name, source_
       );
     }
     return call_res;
@@ -1040,11 +1052,12 @@ class Interpreter {
   if(!has_any_defaults_)
     return {};
 
+  auto const params = ast_->params(lambda_idx_);
   fixed_defaults_.clear();
-  fixed_defaults_.resize(lambda_->params.size(), NaType{});
+  fixed_defaults_.resize(params.size(), NaType{});
 
-  for(auto i = 0UZ; i < lambda_->params.size(); ++i) {
-    auto const& param = lambda_->params[i];
+  for(auto i = 0UZ; i < params.size(); ++i) {
+    auto const& param = params[i];
     if(!param.has_default())
       continue;
 
@@ -1075,12 +1088,13 @@ class Interpreter {
 template <typename FindFn>
 [[nodiscard]] auto UserCallable::invoke_impl(FindFn&& find_arg)
   -> Expected<RuntimeValue> {
-  auto local_env = std::make_shared<Environment>(
-    closure_, lambda_->params.size() + lambda_->body.size()
-  );
+  auto const& lam = ast_->lambda(lambda_idx_);
+  auto const params = ast_->params(lam);
+  auto local_env =
+    std::make_shared<Environment>(closure_, params.size() + lam.body.size());
 
-  for(auto i = 0UZ; i < lambda_->params.size(); ++i) {
-    auto const& param = lambda_->params[i];
+  for(auto i = 0UZ; i < params.size(); ++i) {
+    auto const& param = params[i];
     if(auto const* matched_arg = find_arg(param.name)) {
       if(
         auto chk =
@@ -1102,13 +1116,12 @@ template <typename FindFn>
     }
   }
 
-  auto result = interpreter_->evaluate_block(lambda_->body, local_env);
+  auto result = interpreter_->evaluate_block(lam.body, local_env);
   if(!result)
     return result;
 
   if(
-    auto chk =
-      interpreter_->check_type(name(), lambda_->return_type_mask, *result);
+    auto chk = interpreter_->check_type(name(), lam.return_type_mask, *result);
     !chk
   ) {
     return std::unexpected(std::move(chk.error()));

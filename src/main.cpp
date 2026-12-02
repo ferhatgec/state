@@ -53,8 +53,10 @@ auto enable_console_utf8() noexcept -> void {
 #ifdef _WIN32
   SetConsoleOutputCP(CP_UTF8);
   SetConsoleCP(CP_UTF8);
-  if(HANDLE const h_out = GetStdHandle(STD_OUTPUT_HANDLE);
-     h_out != INVALID_HANDLE_VALUE) {
+  if(
+    HANDLE const h_out = GetStdHandle(STD_OUTPUT_HANDLE);
+    h_out != INVALID_HANDLE_VALUE
+  ) {
     DWORD mode = 0;
     if(GetConsoleMode(h_out, &mode)) {
       SetConsoleMode(h_out, mode | ENABLE_VIRTUAL_TERMINAL_PROCESSING);
@@ -80,17 +82,23 @@ auto print_usage(std::ostream& out = std::cout) -> void {
     "  state <command> [options] [file]\n"
     "\n"
     "Commands:\n"
-    "  run <file>                      Validate and execute a script (default)\n"
-    "  check <file>                    Parse and statically validate without running\n"
-    "  fmt <file> [options]            Format source code canonically via Unparser\n"
+    "  run <file>                      Validate and execute a script "
+    "(default)\n"
+    "  check <file>                    Parse and statically validate without "
+    "running\n"
+    "  fmt <file> [options]            Format source code canonically via "
+    "Unparser\n"
     "  ast <file>                      Print the parsed Abstract Syntax Tree\n"
-    "  tokens <file>                   Print lexical tokens with line/col locations\n"
+    "  tokens <file>                   Print lexical tokens with line/col "
+    "locations\n"
     "  builtins                        List all built-in functions\n"
-    "  info                            Show version and runtime environment info\n"
+    "  info                            Show version and runtime environment "
+    "info\n"
     "\n"
     "Options:\n"
     "  -e, --eval <code>               Provide inline statE source code\n"
-    "  --indent <n>                    Indentation spaces for 'fmt' (default: 2)\n"
+    "  --indent <n>                    Indentation spaces for 'fmt' (default: "
+    "2)\n"
     "  -w, --write                     Overwrite <file> in place for 'fmt'\n"
     "  -h, --help                      Show this help message\n"
     "  -v, --version                   Show version information\n"
@@ -109,7 +117,10 @@ auto print_info() -> void {
   auto const scanner =
     DefaultScanner::scanner_type() == ScannerType::AVX2 ? "AVX2" : "Scalar";
   std::println("statE {}", VERSION);
-  std::println("  Built-in functions : {}", state::builtin_functions::builtin_func_kws.size());
+  std::println(
+    "  Built-in functions : {}",
+    state::builtin_functions::builtin_func_kws.size()
+  );
   std::println("  CSV SIMD scanner   : {}", scanner);
 }
 
@@ -132,7 +143,8 @@ auto print_builtins() -> void {
 [[nodiscard]] auto parse_int(std::string_view sv) noexcept
   -> std::optional<int> {
   int value{};
-  auto const [ptr, ec] = std::from_chars(sv.data(), sv.data() + sv.size(), value);
+  auto const [ptr, ec] =
+    std::from_chars(sv.data(), sv.data() + sv.size(), value);
   if(ec != std::errc{} || ptr != sv.data() + sv.size()) {
     return std::nullopt;
   }
@@ -211,7 +223,9 @@ auto print_builtins() -> void {
       }
       auto const parsed = parse_int(raw_args[++idx]);
       if(!parsed || *parsed < 0 || *parsed > 16) {
-        return std::unexpected("'--indent' must be an integer between 0 and 16.");
+        return std::unexpected(
+          "'--indent' must be an integer between 0 and 16."
+        );
       }
       opts.indent_width = *parsed;
       continue;
@@ -268,9 +282,8 @@ auto print_builtins() -> void {
 
   auto const& path_str = *opts.file_path;
   if(path_str == "-") {
-    std::string code{
-      std::istreambuf_iterator<char>{std::cin}, std::istreambuf_iterator<char>{}
-    };
+    std::string code{std::istreambuf_iterator<char>{std::cin},
+                     std::istreambuf_iterator<char>{}};
     strip_utf8_bom(code);
     return SourceInput{.label = "<stdin>", .code = std::move(code)};
   }
@@ -282,15 +295,14 @@ auto print_builtins() -> void {
       std::format("cannot open script file '{}'.", script_path.string())
     );
   }
-  std::string code{
-    std::istreambuf_iterator<char>{ifs}, std::istreambuf_iterator<char>{}
-  };
+  std::string code{std::istreambuf_iterator<char>{ifs},
+                   std::istreambuf_iterator<char>{}};
   strip_utf8_bom(code);
   return SourceInput{.label = script_path.string(), .code = std::move(code)};
 }
 
 [[nodiscard]] auto parse_and_report(std::string_view code)
-  -> std::optional<std::vector<state::parser::Decl>> {
+  -> std::optional<state::parser::AstArena> {
   state::tokenizer::Tokenizer tokenizer{code};
   state::parser::Parser parser{tokenizer};
   auto ast = parser.parse_program();
@@ -305,7 +317,7 @@ auto print_builtins() -> void {
 }
 
 [[nodiscard]] auto validate_and_report(
-  std::vector<state::parser::Decl> const& ast, std::string_view code
+  state::parser::AstArena const& ast, std::string_view code
 ) -> bool {
   state::validator::SemanticValidator validator{};
   if(auto val_res = validator.validate(ast, code); !val_res) {

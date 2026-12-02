@@ -263,8 +263,8 @@ struct RankResult {
   std::vector<std::size_t> tie_counts;
 };
 
-// 1-based mid-ranks with tie-group count tracking (for Wilcoxon, Kruskal-Wallis,
-// Friedman, Spearman)
+// 1-based mid-ranks with tie-group count tracking (for Wilcoxon,
+// Kruskal-Wallis, Friedman, Spearman)
 [[nodiscard]] auto compute_ranks_with_ties(std::span<double const> v)
   -> RankResult {
   auto const n = v.size();
@@ -468,8 +468,7 @@ struct KendallResult {
     .valid = true,
   };
 }
-namespace {
-}
+namespace {}
 } // namespace
 } // namespace state::builtins::stats
 
@@ -2312,7 +2311,10 @@ export namespace state::builtins::stats {
   if(!method_res)
     return std::unexpected(std::move(method_res.error()));
 
-  if(*method_res != "pearson" && *method_res != "spearman" && *method_res != "kendall") {
+  if(
+    *method_res != "pearson" && *method_res != "spearman" &&
+    *method_res != "kendall"
+  ) {
     return make_error(
       ErrorCode::InvalidArgumentValue,
       "correlation 'method' must be 'pearson', 'spearman', or 'kendall'."
@@ -2992,7 +2994,9 @@ export namespace state::builtins::stats {
   auto const method_res = get_opt_typed<StringType>(args, "method", "jb");
   if(!method_res)
     return std::unexpected(std::move(method_res.error()));
-  if(*method_res != "jb" && *method_res != "ad" && *method_res != "lilliefors") {
+  if(
+    *method_res != "jb" && *method_res != "ad" && *method_res != "lilliefors"
+  ) {
     return make_error(
       ErrorCode::InvalidArgumentValue,
       "normality_test 'method' must be 'jb', 'ad', or 'lilliefors'."
@@ -3003,7 +3007,8 @@ export namespace state::builtins::stats {
     if(vec.size() < 5UZ) {
       return make_error(
         ErrorCode::DimensionMismatch,
-        "Lilliefors normality_test requires at least 5 valid numeric observations."
+        "Lilliefors normality_test requires at least 5 valid numeric "
+        "observations."
       );
     }
     std::vector<double> sorted = vec;
@@ -3066,7 +3071,8 @@ export namespace state::builtins::stats {
     if(vec.size() < 8UZ) {
       return make_error(
         ErrorCode::DimensionMismatch,
-        "Anderson-Darling normality_test requires at least 8 valid numeric observations."
+        "Anderson-Darling normality_test requires at least 8 valid numeric "
+        "observations."
       );
     }
     std::vector<double> sorted = vec;
@@ -3313,9 +3319,9 @@ export namespace state::builtins::stats {
 
   students_t_distribution<double, NoThrowPolicy> t_dist(df);
   errno = 0;
-  double const p_val =
-    std::isfinite(t_stat) ? (2.0 * cdf(complement(t_dist, std::abs(t_stat))))
-                          : 0.0;
+  double const p_val = std::isfinite(t_stat)
+                         ? (2.0 * cdf(complement(t_dist, std::abs(t_stat))))
+                         : 0.0;
   errno = 0;
 
   res->set("estimate", RuntimeValue{r});
@@ -3448,12 +3454,10 @@ export namespace state::builtins::stats {
 
     auto const nd = static_cast<double>(n_r);
     double const mean_v = (nd * (nd + 1.0)) / 4.0;
-    double const var_v =
-      ((nd * (nd + 1.0) * ((2.0 * nd) + 1.0)) / 24.0) -
-      (rk.tie_sum_t3_minus_t / 48.0);
+    double const var_v = ((nd * (nd + 1.0) * ((2.0 * nd) + 1.0)) / 24.0) -
+                         (rk.tie_sum_t3_minus_t / 48.0);
     double const diff = w_plus - mean_v;
-    double const cc =
-      (correct && diff != 0.0) ? std::copysign(0.5, diff) : 0.0;
+    double const cc = (correct && diff != 0.0) ? std::copysign(0.5, diff) : 0.0;
     double const z_stat =
       (var_v > 0.0) ? ((diff - cc) / std::sqrt(var_v)) : 0.0;
 
@@ -3504,10 +3508,8 @@ export namespace state::builtins::stats {
     ((n1d * n2d) / 12.0) *
     ((nd + 1.0) - (rk.tie_sum_t3_minus_t / (nd * (nd - 1.0))));
   double const diff = u1 - mean_u;
-  double const cc =
-    (correct && diff != 0.0) ? std::copysign(0.5, diff) : 0.0;
-  double const z_stat =
-    (var_u > 0.0) ? ((diff - cc) / std::sqrt(var_u)) : 0.0;
+  double const cc = (correct && diff != 0.0) ? std::copysign(0.5, diff) : 0.0;
+  double const z_stat = (var_u > 0.0) ? ((diff - cc) / std::sqrt(var_u)) : 0.0;
 
   errno = 0;
   double const p_val =
@@ -3721,8 +3723,7 @@ export namespace state::builtins::stats {
   if(!center_res)
     return std::unexpected(std::move(center_res.error()));
   if(
-    *center_res != "median" && *center_res != "mean" &&
-    *center_res != "trimmed"
+    *center_res != "median" && *center_res != "mean" && *center_res != "trimmed"
   ) {
     return make_error(
       ErrorCode::InvalidArgumentValue,
@@ -3754,29 +3755,28 @@ export namespace state::builtins::stats {
   for(auto const& g : group_samples) {
     double center_val{0.0};
     if(*center_res == "mean") {
-      center_val =
-        std::accumulate(g.begin(), g.end(), 0.0) / static_cast<double>(g.size());
+      center_val = std::accumulate(g.begin(), g.end(), 0.0) /
+                   static_cast<double>(g.size());
     } else if(*center_res == "median") {
       std::vector<double> sorted = g;
       std::ranges::sort(sorted);
       auto const m = sorted.size();
-      center_val =
-        (m % 2UZ == 1UZ)
-          ? sorted[m / 2UZ]
-          : (0.5 * (sorted[(m / 2UZ) - 1UZ] + sorted[m / 2UZ]));
+      center_val = (m % 2UZ == 1UZ)
+                     ? sorted[m / 2UZ]
+                     : (0.5 * (sorted[(m / 2UZ) - 1UZ] + sorted[m / 2UZ]));
     } else {
       std::vector<double> sorted = g;
       std::ranges::sort(sorted);
       auto const m = sorted.size();
-      auto const cut = static_cast<std::size_t>(std::floor(0.1 * static_cast<double>(m)));
+      auto const cut =
+        static_cast<std::size_t>(std::floor(0.1 * static_cast<double>(m)));
       auto const rem = m - (2UZ * cut);
-      center_val =
-        std::accumulate(
-          sorted.begin() + static_cast<std::ptrdiff_t>(cut),
-          sorted.end() - static_cast<std::ptrdiff_t>(cut),
-          0.0
-        ) /
-        static_cast<double>(rem);
+      center_val = std::accumulate(
+                     sorted.begin() + static_cast<std::ptrdiff_t>(cut),
+                     sorted.end() - static_cast<std::ptrdiff_t>(cut),
+                     0.0
+                   ) /
+                   static_cast<double>(rem);
     }
 
     std::vector<double> zg(g.size());
@@ -3971,10 +3971,9 @@ export namespace state::builtins::stats {
     std::vector<double> sorted = vec;
     std::ranges::sort(sorted);
     auto const m = sorted.size();
-    threshold =
-      (m % 2UZ == 1UZ)
-        ? sorted[m / 2UZ]
-        : (0.5 * (sorted[(m / 2UZ) - 1UZ] + sorted[m / 2UZ]));
+    threshold = (m % 2UZ == 1UZ)
+                  ? sorted[m / 2UZ]
+                  : (0.5 * (sorted[(m / 2UZ) - 1UZ] + sorted[m / 2UZ]));
   }
 
   std::size_t n_above{0UZ};
@@ -4055,9 +4054,7 @@ export namespace state::builtins::stats {
 
   std::size_t lags{1UZ};
   if(*lags_res <= 0.0) {
-    lags = std::max(
-      1UZ, static_cast<std::size_t>(std::ceil(std::log(n)))
-    );
+    lags = std::max(1UZ, static_cast<std::size_t>(std::ceil(std::log(n))));
   } else {
     lags = static_cast<std::size_t>(*lags_res);
   }
@@ -4222,7 +4219,8 @@ export namespace state::builtins::stats {
   if(n_pos == 0UZ || n_neg == 0UZ) {
     return make_error(
       ErrorCode::InvalidArgumentValue,
-      "roc_auc requires both positive (>= 0.5) and negative (< 0.5) actual classes."
+      "roc_auc requires both positive (>= 0.5) and negative (< 0.5) actual "
+      "classes."
     );
   }
 
@@ -4295,8 +4293,7 @@ export namespace state::builtins::stats {
   if(sum_sq <= 0.0)
     return RuntimeValue{0.0};
   return Expected<RuntimeValue>{RuntimeValue{diff_sq / sum_sq}}.transform(
-    [](RuntimeValue v) {
-      return v;
-  });
+    [](RuntimeValue v) { return v; }
+  );
 }
 } // namespace state::builtins::stats

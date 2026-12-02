@@ -7,6 +7,7 @@ module;
 export module pretty_printer;
 
 import std;
+import token_type;
 import tokenizer;
 import parser;
 
@@ -18,6 +19,7 @@ template <typename Fn = decltype([](std::FILE*) -> void {})>
   requires std::invocable<std::remove_cvref_t<Fn>, std::FILE*>
 class PrettyPrinter {
   std::size_t indent_level_{0};
+  AstArena const* ast_{nullptr};
   using DeleterType = std::remove_cvref_t<Fn>;
   std::unique_ptr<std::FILE, DeleterType> stream_;
 
@@ -34,11 +36,13 @@ class PrettyPrinter {
     }
   }
 
-  auto print(std::vector<Decl> const& declarations) -> void {
-    for(auto const& decl : declarations) {
+  auto print(AstArena const& ast) -> void {
+    ast_ = &ast;
+    for(auto const& decl : ast.decls()) {
       print_decl(decl);
       std::println(stream_.get(), ""); // empty line between declarations
     }
+    ast_ = nullptr;
   }
 
  private:
@@ -49,15 +53,71 @@ class PrettyPrinter {
   }
 
   auto print_decl(Decl const& decl) -> void {
-    std::visit([this](auto&& d) -> auto { (*this)(d); }, decl);
+    std::visit([this](auto&& d) -> void { (*this)(d); }, decl);
   }
 
   auto print_stmt(Stmt const& stmt) -> void {
-    std::visit([this](auto&& s) -> auto { (*this)(s); }, stmt);
+    std::visit([this](auto&& s) -> void { (*this)(s); }, stmt);
   }
 
-  auto print_expr(Expr const& expr) -> void {
-    std::visit([this](auto&& e) -> auto { (*this)(e); }, expr);
+  auto print_expr(ExprIndex idx) -> void {
+    switch(idx.kind()) {
+      case ExprKind::Empty:
+        std::print(stream_.get(), "<empty>");
+        return;
+      case ExprKind::Number:
+        std::print(stream_.get(), "{}", ast_->number(idx));
+        return;
+      case ExprKind::String:
+        std::print(stream_.get(), "{}", ast_->string(idx));
+        return;
+      case ExprKind::BoolFalse:
+        std::print(stream_.get(), "false");
+        return;
+      case ExprKind::BoolTrue:
+        std::print(stream_.get(), "true");
+        return;
+      case ExprKind::Variable:
+        std::print(stream_.get(), "{}", ast_->variable(idx).name);
+        return;
+      case ExprKind::Binary: {
+        auto const& expr = ast_->binary(idx);
+        std::print(stream_.get(), "({} ", expr.op);
+        print_expr(expr.left);
+        std::print(stream_.get(), " ");
+        print_expr(expr.right);
+        std::print(stream_.get(), ")");
+        return;
+      }
+      case ExprKind::Unary: {
+        auto const& expr = ast_->unary(idx);
+        std::print(stream_.get(), "({}", expr.op);
+        print_expr(expr.right);
+        std::print(stream_.get(), ")");
+        return;
+      }
+      case ExprKind::Call: {
+        auto const& expr = ast_->call(idx);
+        auto const args = ast_->arguments(expr);
+        std::print(
+          stream_.get(),
+          "Call({} args: {}",
+          expr.function_name,
+          args.empty() ? "<empty>" : ""
+        );
+        for(auto const& arg : args) {
+          if(!arg.name.empty())
+            std::print(stream_.get(), "{}=", arg.name);
+          print_expr(arg.value);
+          std::print(stream_.get(), ", ");
+        }
+        std::print(stream_.get(), ")");
+        return;
+      }
+      case ExprKind::Lambda:
+        (*this)(AstArena::lambda_index(idx));
+        return;
+    }
   }
 
   auto operator()(FuncDecl const& decl) -> void {
@@ -80,21 +140,19 @@ class PrettyPrinter {
     print_indent();
     std::println(stream_.get(), "PipelineDecl: {}", decl.name);
     indent_level_++;
-    for(
-      auto const& [target_var, initial_args, function_chain] : decl.transitions
-    ) {
+    for(auto const& trans : ast_->transitions(decl)) {
       print_indent();
       std::print(
         stream_.get(),
         "Transition: Target={} <- Args=[",
-        target_var.empty() ? "<empty>" : target_var
+        trans.target_var.empty() ? "<empty>" : trans.target_var
       );
-      for(auto const& arg : initial_args) {
-        print_expr(arg);
+      for(auto const arg_idx : ast_->initial_args(trans)) {
+        print_expr(arg_idx);
         std::print(stream_.get(), ", ");
       }
       std::print(stream_.get(), "] -> Chain=[");
-      for(auto const& func : function_chain) {
+      for(auto const& func : ast_->function_chain(trans)) {
         std::print(stream_.get(), "{} ", func);
       }
       std::print(stream_.get(), "]");
@@ -132,56 +190,11 @@ class PrettyPrinter {
     std::println(stream_.get(), "");
   }
 
-  auto operator()(std::monostate const&) -> void {
-    std::print(stream_.get(), "<empty>");
-  }
+  auto operator()(LambdaExprIndex idx) -> void {
+    auto const& expr = ast_->lambda(idx);
+    auto const params = ast_->params(expr);
+    auto const body = ast_->body(expr);
 
-  auto operator()(LiteralExpr const& expr) -> void {
-    std::visit(
-      [this](auto&& val) -> void { std::print(stream_.get(), "{}", val); },
-      expr.value
-    );
-  }
-
-  auto operator()(VariableExpr const& expr) -> void {
-    std::print(stream_.get(), "{}", expr.name);
-  }
-
-  auto operator()(std::unique_ptr<BinaryExpr> const& expr) -> void {
-    std::print(stream_.get(), "({} ", expr->op.spelling);
-    print_expr(expr->left);
-    std::print(stream_.get(), " ");
-    print_expr(expr->right);
-    std::print(stream_.get(), ")");
-  }
-
-  auto operator()(std::unique_ptr<UnaryExpr> const& expr) -> void {
-    std::print(stream_.get(), "({}", expr->op.spelling);
-    print_expr(expr->right);
-    std::print(stream_.get(), ")");
-  }
-
-  auto operator()(std::unique_ptr<CallExpr> const& expr) -> void {
-    std::print(
-      stream_.get(),
-      "Call({} args: {}",
-      expr->function_name,
-      expr->arguments.empty() ? "<empty>" : ""
-    );
-    for(auto const& arg : expr->arguments) {
-      if(!arg.name.empty())
-        std::print(stream_.get(), "{}=", arg.name);
-      print_expr(arg.value);
-      std::print(stream_.get(), ", ");
-    }
-    std::print(stream_.get(), ")");
-  }
-
-  auto operator()(std::unique_ptr<LambdaExpr> const& expr) -> void {
-    (*this)(*expr);
-  }
-
-  auto operator()(LambdaExpr const& expr) -> void {
     print_indent();
     std::println(
       stream_.get(), "Lambda (ReturnMask: {:016b})", expr.return_type_mask
@@ -190,7 +203,7 @@ class PrettyPrinter {
 
     print_indent();
     std::print(stream_.get(), "Params: ");
-    for(auto const& p : expr.params) {
+    for(auto const& p : params) {
       std::print(stream_.get(), "{}({:016b}", p.name, p.type_mask);
       if(p.has_default()) {
         std::print(stream_.get(), " = ");
@@ -203,12 +216,12 @@ class PrettyPrinter {
     print_indent();
     std::println(stream_.get(), "Body:");
     indent_level_++;
-    if(expr.body.empty()) {
+    if(body.empty()) {
       print_indent();
       std::print(stream_.get(), "<empty>");
     }
-    for(auto const& stmt : expr.body) {
-      print_stmt(*stmt);
+    for(auto const& stmt : body) {
+      print_stmt(stmt);
     }
     indent_level_ -= 2;
   }

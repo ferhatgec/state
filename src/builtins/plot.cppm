@@ -470,10 +470,12 @@ export namespace state::builtins::plot {
       "width=\"{}\" height=\"{}\">\n"
       "  <rect width=\"100%\" height=\"100%\" fill=\"#ffffff\" rx=\"8\"/>\n"
       "  <text x=\"{}\" y=\"32\" text-anchor=\"middle\" "
-      "font-family=\"Segoe UI, Arial, sans-serif\" font-size=\"{:.1f}\" font-weight=\"bold\" "
+      "font-family=\"Segoe UI, Arial, sans-serif\" font-size=\"{:.1f}\" "
+      "font-weight=\"bold\" "
       "fill=\"#111111\">{}</text>\n"
       "  <text x=\"{}\" y=\"52\" text-anchor=\"middle\" "
-      "font-family=\"Segoe UI, Arial, sans-serif\" font-size=\"13\" fill=\"#475569\">n = {} | "
+      "font-family=\"Segoe UI, Arial, sans-serif\" font-size=\"13\" "
+      "fill=\"#475569\">n = {} | "
       "mean = {:.2f} | sd = {:.2f}</text>\n",
       W,
       H,
@@ -768,7 +770,8 @@ export namespace state::builtins::plot {
       "width=\"{}\" height=\"{}\">\n"
       "  <rect width=\"100%\" height=\"100%\" fill=\"#ffffff\" rx=\"8\"/>\n"
       "  <text x=\"{}\" y=\"32\" text-anchor=\"middle\" "
-      "font-family=\"Segoe UI, Arial, sans-serif\" font-size=\"{:.1f}\" font-weight=\"bold\" "
+      "font-family=\"Segoe UI, Arial, sans-serif\" font-size=\"{:.1f}\" "
+      "font-weight=\"bold\" "
       "fill=\"#111111\">{}</text>\n",
       W,
       H,
@@ -782,7 +785,8 @@ export namespace state::builtins::plot {
       std::format_to(
         out,
         "  <text x=\"{}\" y=\"54\" text-anchor=\"middle\" "
-        "font-family=\"Segoe UI, Arial, sans-serif\" font-size=\"13\" font-weight=\"bold\" "
+        "font-family=\"Segoe UI, Arial, sans-serif\" font-size=\"13\" "
+        "font-weight=\"bold\" "
         "fill=\"#dc2626\">{}</text>\n",
         W * 0.5,
         xml_escape(sub_text)
@@ -861,10 +865,12 @@ export namespace state::builtins::plot {
       "  <line x1=\"{}\" y1=\"{}\" x2=\"{}\" y2=\"{}\" stroke=\"#111111\" "
       "stroke-width=\"2\"/>\n"
       "  <text x=\"{}\" y=\"{}\" text-anchor=\"middle\" "
-      "font-family=\"Segoe UI, Arial, sans-serif\" font-size=\"15\" font-weight=\"bold\" "
+      "font-family=\"Segoe UI, Arial, sans-serif\" font-size=\"15\" "
+      "font-weight=\"bold\" "
       "fill=\"#111111\">{}</text>\n"
       "  <text x=\"20\" y=\"{}\" text-anchor=\"middle\" "
-      "font-family=\"Segoe UI, Arial, sans-serif\" font-size=\"15\" font-weight=\"bold\" "
+      "font-family=\"Segoe UI, Arial, sans-serif\" font-size=\"15\" "
+      "font-weight=\"bold\" "
       "fill=\"#111111\" transform=\"rotate(-90 20 {})\">{}</text>\n"
       "</svg>\n",
       pad_l,
@@ -1275,7 +1281,8 @@ export namespace state::builtins::plot {
       "width=\"{}\" height=\"{}\">\n"
       "  <rect width=\"100%\" height=\"100%\" fill=\"#ffffff\" rx=\"8\"/>\n"
       "  <text x=\"{}\" y=\"34\" text-anchor=\"middle\" "
-      "font-family=\"Segoe UI, Arial, sans-serif\" font-size=\"{:.1f}\" font-weight=\"bold\" "
+      "font-family=\"Segoe UI, Arial, sans-serif\" font-size=\"{:.1f}\" "
+      "font-weight=\"bold\" "
       "fill=\"#111111\">{}</text>\n",
       W,
       H,
@@ -1318,10 +1325,12 @@ export namespace state::builtins::plot {
         "  <rect x=\"{:.1f}\" y=\"{:.1f}\" width=\"{:.1f}\" height=\"{:.1f}\" "
         "fill=\"#ff3b30\" rx=\"3\"/>\n"
         "  <text x=\"{:.1f}\" y=\"{:.1f}\" text-anchor=\"middle\" "
-        "font-family=\"Segoe UI, Arial, sans-serif\" font-size=\"13\" font-weight=\"bold\" "
+        "font-family=\"Segoe UI, Arial, sans-serif\" font-size=\"13\" "
+        "font-weight=\"bold\" "
         "fill=\"#111111\">{:.2f}</text>\n"
         "  <text x=\"{:.1f}\" y=\"{:.1f}\" text-anchor=\"middle\" "
-        "font-family=\"Segoe UI, Arial, sans-serif\" font-size=\"13\" font-weight=\"bold\" "
+        "font-family=\"Segoe UI, Arial, sans-serif\" font-size=\"13\" "
+        "font-weight=\"bold\" "
         "fill=\"#334155\">{}</text>\n",
         bx,
         by,
@@ -1389,7 +1398,10 @@ export namespace state::builtins::plot {
   ) {
     auto const* in_arr = std::get_if<ArrayType>(*input_arg);
     auto const* grp_arr = std::get_if<ArrayType>(&grp_it->second);
-    if(!in_arr || !grp_arr || (*in_arr)->get_vec().size() != (*grp_arr)->get_vec().size()) {
+    if(
+      !in_arr || !grp_arr ||
+      (*in_arr)->get_vec().size() != (*grp_arr)->get_vec().size()
+    ) {
       return make_error(
         ErrorCode::DimensionMismatch,
         "plot_box 'input' and 'groups' must be arrays of equal length."
@@ -1400,7 +1412,10 @@ export namespace state::builtins::plot {
     auto const& gv = (*grp_arr)->get_vec();
     std::unordered_map<std::string, std::size_t> name_to_idx{};
     for(auto i = 0UZ; i < iv.size(); ++i) {
-      if(std::holds_alternative<NaType>(iv[i]) || std::holds_alternative<NaType>(gv[i]))
+      if(
+        std::holds_alternative<NaType>(iv[i]) ||
+        std::holds_alternative<NaType>(gv[i])
+      )
         continue;
       auto const* n = std::get_if<NumericType>(&iv[i]);
       if(!n) {
@@ -1491,18 +1506,20 @@ export namespace state::builtins::plot {
       double const vmax = g.back();
       global_min = std::min(global_min, vmin);
       global_max = std::max(global_max, vmax);
-      double const gm =
-        std::accumulate(g.begin(), g.end(), 0.0) / static_cast<double>(g.size());
-      stats.push_back(BoxStats{
-        .name = grp_names[i],
-        .n = g.size(),
-        .v_min = vmin,
-        .q25 = sorted_q(g, 0.25),
-        .med = sorted_q(g, 0.50),
-        .mean = gm,
-        .q75 = sorted_q(g, 0.75),
-        .v_max = vmax,
-      });
+      double const gm = std::accumulate(g.begin(), g.end(), 0.0) /
+                        static_cast<double>(g.size());
+      stats.push_back(
+        BoxStats{
+          .name = grp_names[i],
+          .n = g.size(),
+          .v_min = vmin,
+          .q25 = sorted_q(g, 0.25),
+          .med = sorted_q(g, 0.50),
+          .mean = gm,
+          .q75 = sorted_q(g, 0.75),
+          .v_max = vmax,
+        }
+      );
     }
 
     constexpr auto W_CHARS = 48UZ;
@@ -1582,7 +1599,8 @@ export namespace state::builtins::plot {
         "width=\"{}\" height=\"{}\">\n"
         "  <rect width=\"100%\" height=\"100%\" fill=\"#ffffff\" rx=\"8\"/>\n"
         "  <text x=\"{}\" y=\"36\" text-anchor=\"middle\" "
-        "font-family=\"Segoe UI, Arial, sans-serif\" font-size=\"{:.1f}\" font-weight=\"bold\" "
+        "font-family=\"Segoe UI, Arial, sans-serif\" font-size=\"{:.1f}\" "
+        "font-weight=\"bold\" "
         "fill=\"#111111\">{}</text>\n",
         W,
         H,
@@ -1621,7 +1639,8 @@ export namespace state::builtins::plot {
         std::format_to(
           out,
           "  <text x=\"{}\" y=\"{:.1f}\" text-anchor=\"end\" "
-          "font-family=\"Segoe UI, Arial, sans-serif\" font-size=\"14\" font-weight=\"bold\" "
+          "font-family=\"Segoe UI, Arial, sans-serif\" font-size=\"14\" "
+          "font-weight=\"bold\" "
           "fill=\"#1e293b\">{}</text>\n"
           "  <line x1=\"{:.1f}\" y1=\"{:.1f}\" x2=\"{:.1f}\" y2=\"{:.1f}\" "
           "stroke=\"#334155\" stroke-width=\"2\"/>\n"
@@ -1630,7 +1649,8 @@ export namespace state::builtins::plot {
           "  <line x1=\"{:.1f}\" y1=\"{:.1f}\" x2=\"{:.1f}\" y2=\"{:.1f}\" "
           "stroke=\"#334155\" stroke-width=\"2\"/>\n"
           "  <rect x=\"{:.1f}\" y=\"{:.1f}\" width=\"{:.1f}\" height=\"36\" "
-          "fill=\"{}\" fill-opacity=\"0.22\" stroke=\"{}\" stroke-width=\"2\" rx=\"3\"/>\n"
+          "fill=\"{}\" fill-opacity=\"0.22\" stroke=\"{}\" stroke-width=\"2\" "
+          "rx=\"3\"/>\n"
           "  <line x1=\"{:.1f}\" y1=\"{:.1f}\" x2=\"{:.1f}\" y2=\"{:.1f}\" "
           "stroke=\"#ff3b30\" stroke-width=\"3\"/>\n"
           "  <circle cx=\"{:.1f}\" cy=\"{:.1f}\" r=\"4\" fill=\"#111111\"/>\n",
@@ -1902,7 +1922,8 @@ export namespace state::builtins::plot {
       double const u{t * 2.0};
       auto const r = static_cast<int>(std::round(37.0 + (u * (248.0 - 37.0))));
       auto const g = static_cast<int>(std::round(99.0 + (u * (250.0 - 99.0))));
-      auto const b = static_cast<int>(std::round(235.0 + (u * (252.0 - 235.0))));
+      auto const b =
+        static_cast<int>(std::round(235.0 + (u * (252.0 - 235.0))));
       return {r, g, b};
     }
     double const u{(t - 0.5) * 2.0};
@@ -1978,7 +1999,8 @@ export namespace state::builtins::plot {
       "width=\"{}\" height=\"{}\">\n"
       "  <rect width=\"100%\" height=\"100%\" fill=\"#ffffff\" rx=\"8\"/>\n"
       "  <text x=\"{}\" y=\"36\" text-anchor=\"middle\" "
-      "font-family=\"Segoe UI, Arial, sans-serif\" font-size=\"{:.1f}\" font-weight=\"bold\" "
+      "font-family=\"Segoe UI, Arial, sans-serif\" font-size=\"{:.1f}\" "
+      "font-weight=\"bold\" "
       "fill=\"#111111\">{}</text>\n",
       W,
       H,
@@ -1998,7 +2020,8 @@ export namespace state::builtins::plot {
       std::format_to(
         out,
         "  <text x=\"{:.1f}\" y=\"{:.1f}\" text-anchor=\"end\" "
-        "font-family=\"Segoe UI, Arial, sans-serif\" font-size=\"13\" font-weight=\"bold\" "
+        "font-family=\"Segoe UI, Arial, sans-serif\" font-size=\"13\" "
+        "font-weight=\"bold\" "
         "fill=\"#1e293b\">{}</text>\n",
         pad_l - 10.0,
         cy + (cell_h * 0.5) + 4.0,
@@ -2086,9 +2109,8 @@ export namespace state::builtins::plot {
     get_opt_typed<StringType>(args, "xlabel", "Theoretical Quantiles (Z)");
   if(!xlab_res)
     return std::unexpected(std::move(xlab_res.error()));
-  auto const ylab_res = get_opt_typed<StringType>(
-    args, "ylabel", "Standardized Sample Quantiles"
-  );
+  auto const ylab_res =
+    get_opt_typed<StringType>(args, "ylabel", "Standardized Sample Quantiles");
   if(!ylab_res)
     return std::unexpected(std::move(ylab_res.error()));
 
@@ -2201,9 +2223,8 @@ export namespace state::builtins::plot {
   auto const title_res = get_opt_typed<StringType>(args, "title", "ROC Curve");
   if(!title_res)
     return std::unexpected(std::move(title_res.error()));
-  auto const xlab_res = get_opt_typed<StringType>(
-    args, "xlabel", "1 - Specificity (FPR)"
-  );
+  auto const xlab_res =
+    get_opt_typed<StringType>(args, "xlabel", "1 - Specificity (FPR)");
   if(!xlab_res)
     return std::unexpected(std::move(xlab_res.error()));
   auto const ylab_res =
@@ -2225,7 +2246,8 @@ export namespace state::builtins::plot {
   if(y_true.size() != y_score.size() || y_true.size() < 2UZ) {
     return make_error(
       ErrorCode::DimensionMismatch,
-      "plot_roc 'actual' ({}) and 'predicted' ({}) must have equal length >= 2.",
+      "plot_roc 'actual' ({}) and 'predicted' ({}) must have equal length >= "
+      "2.",
       y_true.size(),
       y_score.size()
     );
@@ -2316,8 +2338,7 @@ export namespace state::builtins::plot {
     // ROC Curve segments
     for(auto k = 1UZ; k < fpr_vec.size(); ++k) {
       auto const x0 = static_cast<int>(std::round(fpr_vec[k - 1UZ] * pw));
-      auto const y0 =
-        ph - static_cast<int>(std::round(tpr_vec[k - 1UZ] * ph));
+      auto const y0 = ph - static_cast<int>(std::round(tpr_vec[k - 1UZ] * ph));
       auto const x1 = static_cast<int>(std::round(fpr_vec[k] * pw));
       auto const y1 = ph - static_cast<int>(std::round(tpr_vec[k] * ph));
       canvas.draw_line(x0, y0, x1, y1, 1U);
@@ -2336,9 +2357,7 @@ export namespace state::builtins::plot {
       std::println("{}", canvas.render_row(r, use_color));
     }
     std::println("           └{:─<{}}┘", "", CW);
-    std::println(
-      "            {:<26}{:>30}\n", "0.00 (FPR)", "1.00"
-    );
+    std::println("            {:<26}{:>30}\n", "0.00 (FPR)", "1.00");
   }
 
   if(!file_res->empty()) {
@@ -2363,10 +2382,12 @@ export namespace state::builtins::plot {
       "width=\"{}\" height=\"{}\">\n"
       "  <rect width=\"100%\" height=\"100%\" fill=\"#ffffff\" rx=\"8\"/>\n"
       "  <text x=\"{}\" y=\"32\" text-anchor=\"middle\" "
-      "font-family=\"Segoe UI, Arial, sans-serif\" font-size=\"{:.1f}\" font-weight=\"bold\" "
+      "font-family=\"Segoe UI, Arial, sans-serif\" font-size=\"{:.1f}\" "
+      "font-weight=\"bold\" "
       "fill=\"#111111\">{}</text>\n"
       "  <text x=\"{}\" y=\"54\" text-anchor=\"middle\" "
-      "font-family=\"Segoe UI, Arial, sans-serif\" font-size=\"13\" fill=\"#475569\">{}</text>\n",
+      "font-family=\"Segoe UI, Arial, sans-serif\" font-size=\"13\" "
+      "fill=\"#475569\">{}</text>\n",
       W,
       H,
       W,
@@ -2389,9 +2410,11 @@ export namespace state::builtins::plot {
         "  <line x1=\"{:.1f}\" y1=\"{}\" x2=\"{:.1f}\" y2=\"{}\" "
         "stroke=\"#f1f5f9\"/>\n"
         "  <text x=\"{}\" y=\"{:.1f}\" text-anchor=\"end\" "
-        "font-family=\"Segoe UI, Arial, sans-serif\" font-size=\"13\" fill=\"#475569\">{:.2f}</text>\n"
+        "font-family=\"Segoe UI, Arial, sans-serif\" font-size=\"13\" "
+        "fill=\"#475569\">{:.2f}</text>\n"
         "  <text x=\"{:.1f}\" y=\"{}\" text-anchor=\"middle\" "
-        "font-family=\"Segoe UI, Arial, sans-serif\" font-size=\"13\" fill=\"#475569\">{:.2f}</text>\n",
+        "font-family=\"Segoe UI, Arial, sans-serif\" font-size=\"13\" "
+        "fill=\"#475569\">{:.2f}</text>\n",
         pad_l,
         gy,
         W - pad_r,
@@ -2435,10 +2458,12 @@ export namespace state::builtins::plot {
       "  <line x1=\"{}\" y1=\"{}\" x2=\"{}\" y2=\"{}\" stroke=\"#111111\" "
       "stroke-width=\"2\"/>\n"
       "  <text x=\"{}\" y=\"{}\" text-anchor=\"middle\" "
-      "font-family=\"Segoe UI, Arial, sans-serif\" font-size=\"15\" font-weight=\"bold\" "
+      "font-family=\"Segoe UI, Arial, sans-serif\" font-size=\"15\" "
+      "font-weight=\"bold\" "
       "fill=\"#111111\">{}</text>\n"
       "  <text x=\"22\" y=\"{}\" text-anchor=\"middle\" "
-      "font-family=\"Segoe UI, Arial, sans-serif\" font-size=\"15\" font-weight=\"bold\" "
+      "font-family=\"Segoe UI, Arial, sans-serif\" font-size=\"15\" "
+      "font-weight=\"bold\" "
       "fill=\"#111111\" transform=\"rotate(-90 22 {})\">{}</text>\n"
       "</svg>\n",
       poly_pts,

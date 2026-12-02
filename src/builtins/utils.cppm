@@ -2030,8 +2030,7 @@ export namespace state::builtins::utils {
         if(std::holds_alternative<NaType>(span[r])) {
           dummy_col[r] = RuntimeValue{NaType{}};
         } else {
-          dummy_col[r] =
-            RuntimeValue{to_string(span[r]) == cat ? 1.0 : 0.0};
+          dummy_col[r] = RuntimeValue{to_string(span[r]) == cat ? 1.0 : 0.0};
         }
       }
       if(

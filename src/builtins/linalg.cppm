@@ -5,8 +5,8 @@
 module;
 #include <Eigen/Dense>
 #include <Eigen/SVD>
-#include <boost/math/distributions/fisher_f.hpp>
 #include <boost/math/distributions/chi_squared.hpp>
+#include <boost/math/distributions/fisher_f.hpp>
 #include <boost/math/distributions/normal.hpp>
 #include <boost/math/distributions/students_t.hpp>
 #include <cerrno>
@@ -105,9 +105,8 @@ struct ExtractedMatrix {
           num_cols[c][r];
       }
     }
-    return ExtractedMatrix{
-      .mat = std::move(mat), .col_names = std::move(names)
-    };
+    return ExtractedMatrix{.mat = std::move(mat),
+                           .col_names = std::move(names)};
   }
   return make_error(
     loc,
@@ -491,8 +490,7 @@ export namespace state::builtins::linalg {
     (x.transpose() * x).completeOrthogonalDecomposition().pseudoInverse();
   double const s_squared = ss_res / df_resid;
   Eigen::MatrixXd vcov_mat = s_squared * xt_x_inv;
-  Eigen::MatrixXd se_beta =
-    vcov_mat.diagonal().cwiseMax(0.0).cwiseSqrt();
+  Eigen::MatrixXd se_beta = vcov_mat.diagonal().cwiseMax(0.0).cwiseSqrt();
 
   double df_infer = df_resid;
   double n_clusters_d{0.0};
@@ -519,8 +517,7 @@ export namespace state::builtins::linalg {
         it = cl_map.emplace(key, cl_scores.size()).first;
         cl_scores.emplace_back(Eigen::VectorXd::Zero(k));
       }
-      cl_scores[it->second].noalias() +=
-        x.row(i).transpose() * residuals(i, 0);
+      cl_scores[it->second].noalias() += x.row(i).transpose() * residuals(i, 0);
     }
     auto const g_cnt = cl_scores.size();
     if(g_cnt < 2UZ) {
@@ -535,8 +532,7 @@ export namespace state::builtins::linalg {
       meat.noalias() += s_g * s_g.transpose();
     }
     auto const g_d = static_cast<double>(g_cnt);
-    double const cr1_scale =
-      (g_d / (g_d - 1.0)) * ((n_d - 1.0) / df_resid);
+    double const cr1_scale = (g_d / (g_d - 1.0)) * ((n_d - 1.0) / df_resid);
     vcov_mat = cr1_scale * (xt_x_inv * meat * xt_x_inv);
     se_beta = vcov_mat.diagonal().cwiseMax(0.0).cwiseSqrt();
     df_infer = g_d - 1.0;
@@ -601,8 +597,7 @@ export namespace state::builtins::linalg {
     RuntimeValue{std::make_shared<Eigen::MatrixXd>(std::move(se_beta))}
   );
   result->set(
-    "vcov",
-    RuntimeValue{std::make_shared<Eigen::MatrixXd>(std::move(vcov_mat))}
+    "vcov", RuntimeValue{std::make_shared<Eigen::MatrixXd>(std::move(vcov_mat))}
   );
   result->set(
     "t_stats",
@@ -692,9 +687,7 @@ export namespace state::builtins::linalg {
   if(!thresh_res)
     return std::unexpected(std::move(thresh_res.error()));
 
-  if(
-    *type_res != "response" && *type_res != "link" && *type_res != "class"
-  ) {
+  if(*type_res != "response" && *type_res != "link" && *type_res != "class") {
     return make_error(
       ErrorCode::InvalidArgumentValue,
       "predict 'type' must be 'response', 'link', or 'class'."
@@ -715,10 +708,9 @@ export namespace state::builtins::linalg {
       for(Eigen::Index i = 0; i < y_pred.rows(); ++i) {
         for(Eigen::Index j = 0; j < y_pred.cols(); ++j) {
           double const eta = y_pred(i, j);
-          double const prob =
-            (eta >= 0.0)
-              ? (1.0 / (1.0 + std::exp(-eta)))
-              : (std::exp(eta) / (1.0 + std::exp(eta)));
+          double const prob = (eta >= 0.0)
+                                ? (1.0 / (1.0 + std::exp(-eta)))
+                                : (std::exp(eta) / (1.0 + std::exp(eta)));
           y_pred(i, j) =
             (*type_res == "class") ? ((prob >= *thresh_res) ? 1.0 : 0.0) : prob;
         }
@@ -756,10 +748,10 @@ export namespace state::builtins::linalg {
   );
 }
 
-// Generalized Linear Model (IRLS for binomial logistic regression; gaussian -> OLS)
+// Generalized Linear Model (IRLS for binomial logistic regression; gaussian ->
+// OLS)
 [[nodiscard]] auto glm_fn(ArgsMap const& args) -> Expected<RuntimeValue> {
-  auto const family_res =
-    get_opt_typed<StringType>(args, "family", "binomial");
+  auto const family_res = get_opt_typed<StringType>(args, "family", "binomial");
   if(!family_res)
     return std::unexpected(std::move(family_res.error()));
 
@@ -791,8 +783,7 @@ export namespace state::builtins::linalg {
     get_opt_typed<BooleanType>(args, "intercept", true);
   if(!intercept_res)
     return std::unexpected(std::move(intercept_res.error()));
-  auto const max_iter_res =
-    get_opt_typed<NumericType>(args, "max_iter", 100.0);
+  auto const max_iter_res = get_opt_typed<NumericType>(args, "max_iter", 100.0);
   if(!max_iter_res)
     return std::unexpected(std::move(max_iter_res.error()));
   auto const tol_res = get_opt_typed<NumericType>(args, "tol", 1e-8);
@@ -808,7 +799,8 @@ export namespace state::builtins::linalg {
   if(x_raw.rows() != y_mat.rows() || y_mat.cols() != 1) {
     return make_error(
       ErrorCode::DimensionMismatch,
-      "glm requires 'x' ({} rows) and 'y' ({}x{}) to have matching row counts and 1 target column.",
+      "glm requires 'x' ({} rows) and 'y' ({}x{}) to have matching row counts "
+      "and 1 target column.",
       x_raw.rows(),
       y_mat.rows(),
       y_mat.cols()
@@ -820,7 +812,8 @@ export namespace state::builtins::linalg {
     if(y(i) < 0.0 || y(i) > 1.0) {
       return make_error(
         ErrorCode::InvalidArgumentValue,
-        "binomial glm response 'y' values must be in [0, 1] (got {} at row {}).",
+        "binomial glm response 'y' values must be in [0, 1] (got {} at row "
+        "{}).",
         y(i),
         i
       );
@@ -889,9 +882,8 @@ export namespace state::builtins::linalg {
     eta = x * beta;
     for(Eigen::Index i = 0; i < n; ++i) {
       double const ei = eta(i);
-      double const p =
-        (ei >= 0.0) ? (1.0 / (1.0 + std::exp(-ei)))
-                    : (std::exp(ei) / (1.0 + std::exp(ei)));
+      double const p = (ei >= 0.0) ? (1.0 / (1.0 + std::exp(-ei)))
+                                   : (std::exp(ei) / (1.0 + std::exp(ei)));
       mu(i) = std::clamp(p, 1e-15, 1.0 - 1e-15);
     }
 
@@ -907,10 +899,9 @@ export namespace state::builtins::linalg {
   for(Eigen::Index i = 0; i < n; ++i) {
     w(i) = std::max(1e-12, mu(i) * (1.0 - mu(i)));
   }
-  Eigen::MatrixXd bread =
-    (x.transpose() * w.asDiagonal() * x)
-      .completeOrthogonalDecomposition()
-      .pseudoInverse();
+  Eigen::MatrixXd bread = (x.transpose() * w.asDiagonal() * x)
+                            .completeOrthogonalDecomposition()
+                            .pseudoInverse();
   Eigen::MatrixXd cov_beta = bread;
   double n_clusters_d{0.0};
   if(
@@ -936,8 +927,7 @@ export namespace state::builtins::linalg {
         it = cl_map.emplace(key, cl_scores.size()).first;
         cl_scores.emplace_back(Eigen::VectorXd::Zero(k));
       }
-      cl_scores[it->second].noalias() +=
-        x.row(i).transpose() * (y(i) - mu(i));
+      cl_scores[it->second].noalias() += x.row(i).transpose() * (y(i) - mu(i));
     }
     auto const g_cnt = cl_scores.size();
     if(g_cnt < 2UZ) {
@@ -975,7 +965,8 @@ export namespace state::builtins::linalg {
       z_stats(j, 0) = zv;
       errno = 0;
       double const pv =
-        2.0 * boost::math::cdf(boost::math::complement(norm_dist, std::abs(zv)));
+        2.0 *
+        boost::math::cdf(boost::math::complement(norm_dist, std::abs(zv)));
       p_values(j, 0) = (errno == 0) ? pv : 0.0;
       errno = 0;
     } else {
@@ -990,8 +981,7 @@ export namespace state::builtins::linalg {
   double const df_null = intercept ? (n_d - 1.0) : n_d;
   double const mu_null_scalar =
     intercept ? std::clamp(y.mean(), 1e-15, 1.0 - 1e-15) : 0.5;
-  Eigen::VectorXd const mu_null =
-    Eigen::VectorXd::Constant(n, mu_null_scalar);
+  Eigen::VectorXd const mu_null = Eigen::VectorXd::Constant(n, mu_null_scalar);
   double const null_dev = binomial_deviance(mu_null);
   double const res_dev = dev_old;
   double const pseudo_r2 =
@@ -1035,8 +1025,7 @@ export namespace state::builtins::linalg {
     RuntimeValue{std::make_shared<Eigen::MatrixXd>(std::move(odds_ratios))}
   );
   result->set(
-    "vcov",
-    RuntimeValue{std::make_shared<Eigen::MatrixXd>(std::move(cov_beta))}
+    "vcov", RuntimeValue{std::make_shared<Eigen::MatrixXd>(std::move(cov_beta))}
   );
   if(n_clusters_d > 0.0) {
     result->set("n_clusters", RuntimeValue{n_clusters_d});
@@ -1087,8 +1076,7 @@ export namespace state::builtins::linalg {
     get_opt_typed<BooleanType>(args, "intercept", true);
   if(!intercept_res)
     return std::unexpected(std::move(intercept_res.error()));
-  auto const std_res =
-    get_opt_typed<BooleanType>(args, "standardize", false);
+  auto const std_res = get_opt_typed<BooleanType>(args, "standardize", false);
   if(!std_res)
     return std::unexpected(std::move(std_res.error()));
 
@@ -1118,8 +1106,7 @@ export namespace state::builtins::linalg {
   auto const p = x_raw.cols();
   if(n <= 1) {
     return make_error(
-      ErrorCode::DimensionMismatch,
-      "ridge requires at least 2 observations."
+      ErrorCode::DimensionMismatch, "ridge requires at least 2 observations."
     );
   }
   auto const n_d = static_cast<double>(n);
@@ -1171,8 +1158,8 @@ export namespace state::builtins::linalg {
     for(Eigen::Index c = 0; c < p; ++c) {
       se_beta(c + 1, 0) = std::sqrt(std::max(0.0, cov_z(c, c))) / x_sds(c);
       for(Eigen::Index c2 = 0; c2 < p; ++c2) {
-        var_b0 += (x_means(c) / x_sds(c)) * cov_z(c, c2) *
-                  (x_means(c2) / x_sds(c2));
+        var_b0 +=
+          (x_means(c) / x_sds(c)) * cov_z(c, c2) * (x_means(c2) / x_sds(c2));
       }
     }
     se_beta(0, 0) = std::sqrt(std::max(0.0, var_b0));
@@ -1188,7 +1175,8 @@ export namespace state::builtins::linalg {
       RuntimeValue{std::make_shared<Eigen::MatrixXd>(std::move(se_beta))}
     );
     result->set(
-      "fitted", RuntimeValue{std::make_shared<Eigen::MatrixXd>(std::move(y_hat))}
+      "fitted",
+      RuntimeValue{std::make_shared<Eigen::MatrixXd>(std::move(y_hat))}
     );
     result->set(
       "residuals",
@@ -1313,9 +1301,9 @@ export namespace state::builtins::linalg {
     double const r2 =
       (ss_tot > 0.0) ? std::clamp(1.0 - (ss_res / ss_tot), 0.0, 1.0) : 0.0;
     double const tolerance = 1.0 - r2;
-    double const vif_val =
-      (tolerance > 1e-12) ? (1.0 / tolerance)
-                          : std::numeric_limits<double>::infinity();
+    double const vif_val = (tolerance > 1e-12)
+                             ? (1.0 / tolerance)
+                             : std::numeric_limits<double>::infinity();
 
     vif_arr->push(RuntimeValue{vif_val});
     r2_arr->push(RuntimeValue{r2});
@@ -1336,9 +1324,7 @@ export namespace state::builtins::linalg {
   res->set("r_squared", RuntimeValue{std::move(r2_arr)});
   res->set("tolerance", RuntimeValue{std::move(tol_arr)});
   res->set("max_vif", RuntimeValue{max_vif});
-  res->set(
-    "has_multicollinearity", RuntimeValue{BooleanType{max_vif >= 5.0}}
-  );
+  res->set("has_multicollinearity", RuntimeValue{BooleanType{max_vif >= 5.0}});
   return RuntimeValue{std::move(res)};
 }
 
@@ -1358,8 +1344,7 @@ export namespace state::builtins::linalg {
   auto const scale_res = get_opt_typed<BooleanType>(args, "scale", true);
   if(!scale_res)
     return std::unexpected(std::move(scale_res.error()));
-  auto const ncomp_res =
-    get_opt_typed<NumericType>(args, "n_components", -1.0);
+  auto const ncomp_res = get_opt_typed<NumericType>(args, "n_components", -1.0);
   if(!ncomp_res)
     return std::unexpected(std::move(ncomp_res.error()));
 
@@ -1419,9 +1404,8 @@ export namespace state::builtins::linalg {
 
   Eigen::Index n_comp = max_k;
   if(*ncomp_res > 0.0) {
-    n_comp = std::clamp(
-      static_cast<Eigen::Index>(*ncomp_res), Eigen::Index{1}, max_k
-    );
+    n_comp =
+      std::clamp(static_cast<Eigen::Index>(*ncomp_res), Eigen::Index{1}, max_k);
   }
 
   Eigen::VectorXd eig_vals = s.array().square() / (n_d - 1.0);
@@ -1470,7 +1454,8 @@ export namespace state::builtins::linalg {
   return RuntimeValue{std::move(res)};
 }
 
-// K-Means clustering with deterministic quantile / farthest-first initialization
+// K-Means clustering with deterministic quantile / farthest-first
+// initialization
 [[nodiscard]] auto kmeans_fn(ArgsMap const& args) -> Expected<RuntimeValue> {
   auto const input_res = get_req_arg(args, "input");
   if(!input_res)
@@ -1478,8 +1463,7 @@ export namespace state::builtins::linalg {
   auto const k_res = get_req_typed<NumericType>(args, "k");
   if(!k_res)
     return std::unexpected(std::move(k_res.error()));
-  auto const max_iter_res =
-    get_opt_typed<NumericType>(args, "max_iter", 100.0);
+  auto const max_iter_res = get_opt_typed<NumericType>(args, "max_iter", 100.0);
   if(!max_iter_res)
     return std::unexpected(std::move(max_iter_res.error()));
   auto const tol_res = get_opt_typed<NumericType>(args, "tol", 1e-6);
@@ -1636,7 +1620,8 @@ export namespace state::builtins::linalg {
   std::vector<Eigen::Index> ff_seeds{};
   auto const n_seeds = std::min<std::size_t>(16UZ, sorted_idx.size());
   for(std::size_t s = 0UZ; s < n_seeds; ++s) {
-    auto const pos = (s * (sorted_idx.size() - 1UZ)) / std::max<std::size_t>(1UZ, n_seeds - 1UZ);
+    auto const pos = (s * (sorted_idx.size() - 1UZ)) /
+                     std::max<std::size_t>(1UZ, n_seeds - 1UZ);
     ff_seeds.push_back(sorted_idx[pos]);
   }
   for(Eigen::Index start_seed : ff_seeds) {
@@ -1668,7 +1653,8 @@ export namespace state::builtins::linalg {
     }
   }
 
-  // Multi-start k-means++ initialization (nstart seeded starts for global optimum)
+  // Multi-start k-means++ initialization (nstart seeded starts for global
+  // optimum)
   std::mt19937_64 rng(rng_seed);
   std::uniform_int_distribution<Eigen::Index> first_dist(0, n - 1);
   std::uniform_real_distribution<double> u01(0.0, 1.0);
@@ -1733,8 +1719,9 @@ export namespace state::builtins::linalg {
   std::vector<Eigen::Index> canon_labels(static_cast<std::size_t>(n));
   std::vector<double> cluster_counts(static_cast<std::size_t>(k), 0.0);
   for(Eigen::Index i = 0; i < n; ++i) {
-    auto const new_c =
-      old_to_new[static_cast<std::size_t>(best_labels[static_cast<std::size_t>(i)])];
+    auto const new_c = old_to_new[static_cast<std::size_t>(
+      best_labels[static_cast<std::size_t>(i)]
+    )];
     canon_labels[static_cast<std::size_t>(i)] = new_c;
     clusters_arr->push(RuntimeValue{static_cast<double>(new_c)});
     cluster_counts[static_cast<std::size_t>(new_c)] += 1.0;
@@ -1752,8 +1739,7 @@ export namespace state::builtins::linalg {
         if(i == j)
           continue;
         auto const cj = canon_labels[static_cast<std::size_t>(j)];
-        sum_d[static_cast<std::size_t>(cj)] +=
-          (mat.row(i) - mat.row(j)).norm();
+        sum_d[static_cast<std::size_t>(cj)] += (mat.row(i) - mat.row(j)).norm();
       }
       double const cnt_i = cluster_counts[static_cast<std::size_t>(ci)];
       if(cnt_i <= 1.0)
@@ -1803,7 +1789,8 @@ export namespace state::builtins::linalg {
   return RuntimeValue{std::move(res)};
 }
 
-// Econometric & statistical model summary table + confidence intervals & diagnostics
+// Econometric & statistical model summary table + confidence intervals &
+// diagnostics
 [[nodiscard]] auto summary_fn(ArgsMap const& args) -> Expected<RuntimeValue> {
   auto const model_res = get_req_typed<DictType>(args, "input");
   if(!model_res)
@@ -1853,9 +1840,9 @@ export namespace state::builtins::linalg {
     auto const* mt_str = std::get_if<StringType>(&mt_val)
   ) {
     model_type = *mt_str;
-  } else if(
-    !std::holds_alternative<NaType>(in_dict->get("explained_variance_ratio"))
-  ) {
+  } else if(!std::holds_alternative<NaType>(
+              in_dict->get("explained_variance_ratio")
+            )) {
     model_type = "pca";
   } else if(!std::holds_alternative<NaType>(in_dict->get("centroids"))) {
     model_type = "kmeans";
@@ -1905,8 +1892,7 @@ export namespace state::builtins::linalg {
       auto const cnt_val = in_dict->get("counts");
       auto const* c_mat = std::get_if<MatrixType>(&c_val);
       auto const* cnt_arr = std::get_if<ArrayType>(&cnt_val);
-      double const wcss =
-        std::get<NumericType>(in_dict->get("tot_withinss"));
+      double const wcss = std::get<NumericType>(in_dict->get("tot_withinss"));
       double const bcss = std::get<NumericType>(in_dict->get("betweenss"));
       double const tss = std::get<NumericType>(in_dict->get("totss"));
       double const r2 = std::get<NumericType>(in_dict->get("r_squared"));
@@ -1916,7 +1902,8 @@ export namespace state::builtins::linalg {
         sil_v = *sv;
 
       std::println(
-        "\nK-Means (TSS = {:.4f}, BCSS = {:.4f}, WCSS = {:.4f}, BCSS/TSS = {:.2f}%, Silhouette = {:.4f}):",
+        "\nK-Means (TSS = {:.4f}, BCSS = {:.4f}, WCSS = {:.4f}, BCSS/TSS = "
+        "{:.2f}%, Silhouette = {:.4f}):",
         tss,
         bcss,
         wcss,
@@ -2039,7 +2026,8 @@ export namespace state::builtins::linalg {
       for(Eigen::Index j = 0; j < k; ++j) {
         double const pv = (**p_ptr)(j, 0);
         std::println(
-          "  {:<12} {:>10.4f} {:>10.4f} {:>9.4f} {:>10.4f} {:>10.4f} [{:>6.2f}, {:>6.2f}] {}",
+          "  {:<12} {:>10.4f} {:>10.4f} {:>9.4f} {:>10.4f} {:>10.4f} "
+          "[{:>6.2f}, {:>6.2f}] {}",
           var_name_for(j),
           beta(j, 0),
           se(j, 0),
@@ -2052,7 +2040,8 @@ export namespace state::builtins::linalg {
         );
       }
       std::println(
-        "  Null Dev: {:.4f} | Res Dev: {:.4f} | McFadden R^2: {:.4f} | LR chi2: {:.4f} (p = {:.3e}) | AIC: {:.4f} | BIC: {:.4f}",
+        "  Null Dev: {:.4f} | Res Dev: {:.4f} | McFadden R^2: {:.4f} | LR "
+        "chi2: {:.4f} (p = {:.3e}) | AIC: {:.4f} | BIC: {:.4f}",
         null_dev,
         res_dev,
         mcf_r2,
@@ -2153,11 +2142,13 @@ export namespace state::builtins::linalg {
       double const tv = t_ptr ? (**t_ptr)(j, 0)
                               : (se(j, 0) > 0.0 ? beta(j, 0) / se(j, 0) : 0.0);
       double const pv =
-        p_ptr ? (**p_ptr)(j, 0)
-              : (2.0 *
-                 boost::math::cdf(boost::math::complement(t_dist, std::abs(tv))));
+        p_ptr
+          ? (**p_ptr)(j, 0)
+          : (2.0 *
+             boost::math::cdf(boost::math::complement(t_dist, std::abs(tv))));
       std::println(
-        "  {:<12} {:>11.5f} {:>11.5f} {:>10.4f} {:>11.4e} [{:>6.3f}, {:>6.3f}] {}",
+        "  {:<12} {:>11.5f} {:>11.5f} {:>10.4f} {:>11.4e} [{:>6.3f}, {:>6.3f}] "
+        "{}",
         var_name_for(j),
         beta(j, 0),
         se(j, 0),
@@ -2174,7 +2165,8 @@ export namespace state::builtins::linalg {
       double const aic = std::get<NumericType>(in_dict->get("aic"));
       double const bic = std::get<NumericType>(in_dict->get("bic"));
       std::println(
-        "  RSE: {:.6f} | DW: {:.6f} | RMSE: {:.6f} | MAE: {:.6f} | F: {:.4f} (p = {:.4e}) | AIC: {:.4f} | BIC: {:.4f}",
+        "  RSE: {:.6f} | DW: {:.6f} | RMSE: {:.6f} | MAE: {:.6f} | F: {:.4f} "
+        "(p = {:.4e}) | AIC: {:.4f} | BIC: {:.4f}",
         resid_se,
         dw_stat,
         rmse_val,
