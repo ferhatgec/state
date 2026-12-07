@@ -22,7 +22,7 @@ import ccssvv;
 #endif
 
 #ifndef STATE_VERSION
-#  define STATE_VERSION "0.1.0"
+#  define STATE_VERSION "0.1.1"
 #endif
 
 namespace {
