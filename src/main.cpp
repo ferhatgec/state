@@ -5,6 +5,7 @@
 import std;
 import tokenizer;
 import token_type;
+import type_flag;
 import parser;
 import semantic_validator;
 import pretty_printer;
@@ -14,6 +15,9 @@ import interpreter;
 import ccssvv;
 
 #ifdef _WIN32
+#  ifndef NOMINMAX
+#    define NOMINMAX
+#  endif
 #  include <windows.h>
 #endif
 
@@ -40,6 +44,7 @@ struct CliOptions {
   Command command{Command::Run};
   std::optional<std::string> file_path;
   std::optional<std::string> eval_code;
+  std::optional<std::string> help_topic;
   int indent_width{2};
   bool write_in_place{false};
 };
@@ -92,6 +97,8 @@ auto print_usage(std::ostream& out = std::cout) -> void {
     "  tokens <file>                   Print lexical tokens with line/col "
     "locations\n"
     "  builtins                        List all built-in functions\n"
+    "  help [function]                 Show CLI help or inspect a built-in "
+    "function\n"
     "  info                            Show version and runtime environment "
     "info\n"
     "\n"
@@ -138,6 +145,112 @@ auto print_builtins() -> void {
     }
     std::println("");
   }
+  std::println(
+    "\nRun 'state help <function>' to inspect parameters and return values."
+  );
+}
+
+[[nodiscard]] auto cmd_help_builtin(std::string_view fn_name) -> int {
+  auto const& reg = state::builtins::Registry::instance();
+  auto const it = reg.find(fn_name);
+  if(it == reg.end()) {
+    std::println(std::cerr, "error: unknown built-in function '{}'.", fn_name);
+    if(auto const suggestions = reg.suggest(fn_name); !suggestions.empty()) {
+      std::println(std::cerr, "\nDid you mean:");
+      for(auto const s : suggestions) {
+        std::println(std::cerr, "  {}", s);
+      }
+    }
+    std::println(
+      std::cerr, "\nRun 'state builtins' to list all built-in functions."
+    );
+    return 1;
+  }
+
+  auto const& fn = *it->second;
+  auto const* doc = reg.doc(fn.name());
+  auto const ret_type = state::mask_to_string(fn.return_type_mask());
+
+  if(doc && !doc->overloads.empty()) {
+    std::println("{}", doc->overloads);
+  } else {
+    std::string sig = std::format("{}(", fn.name());
+    auto const specs = fn.param_specs();
+    for(auto i = 0UZ; i < specs.size(); ++i) {
+      auto const& p = specs[i];
+      sig += std::format("{}: {}", p.name, state::mask_to_string(p.type_mask));
+      if(p.has_default && !p.default_value.empty()) {
+        sig += std::format(" = {}", p.default_value);
+      }
+      if(i + 1UZ < specs.size()) {
+        sig += ", ";
+      }
+    }
+    sig += std::format(") @ {}", ret_type);
+    std::println("{}", sig);
+  }
+
+  if(doc && !doc->summary.empty()) {
+    std::println("\n  {}", doc->summary);
+  }
+
+  if(fn.has_param_specs()) {
+    auto const specs = fn.param_specs();
+    if(specs.empty()) {
+      std::println("\n  Parameters: (none)");
+    } else {
+      std::size_t max_name = 4UZ;
+      std::size_t max_type = 4UZ;
+      std::vector<std::string> type_strs;
+      type_strs.reserve(specs.size());
+      for(auto const& p : specs) {
+        max_name = std::max(max_name, p.name.size());
+        type_strs.push_back(state::mask_to_string(p.type_mask));
+        max_type = std::max(max_type, type_strs.back().size());
+      }
+      std::println("\n  Parameters:");
+      for(auto i = 0UZ; i < specs.size(); ++i) {
+        auto const& p = specs[i];
+        if(p.has_default) {
+          if(!p.default_value.empty()) {
+            std::println(
+              "    {:<{}}  {:<{}}  optional  (default: {})",
+              p.name,
+              max_name,
+              type_strs[i],
+              max_type,
+              p.default_value
+            );
+          } else {
+            std::println(
+              "    {:<{}}  {:<{}}  optional",
+              p.name,
+              max_name,
+              type_strs[i],
+              max_type
+            );
+          }
+        } else {
+          std::println(
+            "    {:<{}}  {:<{}}  required",
+            p.name,
+            max_name,
+            type_strs[i],
+            max_type
+          );
+        }
+      }
+    }
+  }
+
+  if(doc && !doc->options.empty()) {
+    std::println("\n  Options : {}", doc->options);
+  }
+  std::println("\n  Returns : {}", ret_type);
+  if(doc && !doc->return_keys.empty()) {
+    std::println("  Keys    : {}", doc->return_keys);
+  }
+  return 0;
 }
 
 [[nodiscard]] auto parse_int(std::string_view sv) noexcept
@@ -162,8 +275,19 @@ auto print_builtins() -> void {
   std::size_t idx = 1UZ;
   std::string_view const first{raw_args[idx]};
 
-  if(first == "-h" || first == "--help" || first == "help") {
+  if(first == "-h" || first == "--help") {
     opts.command = Command::Help;
+    return opts;
+  }
+  if(first == "help") {
+    opts.command = Command::Help;
+    if(raw_args.size() == 3UZ) {
+      opts.help_topic = std::string{raw_args[2]};
+    } else if(raw_args.size() > 3UZ) {
+      return std::unexpected(
+        std::format("unexpected extra argument '{}'.", raw_args[3])
+      );
+    }
     return opts;
   }
   if(first == "-v" || first == "--version" || first == "version") {
@@ -427,6 +551,9 @@ auto main(int argc, char* argv[]) -> int {
   auto const& opts = *cli_res;
   switch(opts.command) {
     case Command::Help:
+      if(opts.help_topic.has_value()) {
+        return cmd_help_builtin(*opts.help_topic);
+      }
       print_usage();
       return 0;
     case Command::Version:

@@ -280,3 +280,36 @@ TEST_CASE("interpreter", "NestedDefaultDeepCloneAndUnvalidatedRuntimeErrors") {
     EXPECT_EQ(err.error().code(), ErrorCode::MissingArgument);
   }
 }
+
+// Verifies every built-in function has help documentation, default representations,
+// and fuzzy "Did you mean" suggestions for misspelled names.
+TEST_CASE("interpreter", "BuiltinDocsCoverageAndSuggestions") {
+  auto const& reg = builtins::Registry::instance();
+  for(auto const name : builtin_functions::builtin_func_kws) {
+    auto const it = reg.find(name);
+    EXPECT_TRUE(it != reg.end());
+    auto const* doc = reg.doc(name);
+    EXPECT_TRUE(doc != nullptr);
+    EXPECT_FALSE(doc->summary.empty());
+    for(auto const& spec : it->second->param_specs()) {
+      if(spec.has_default) {
+        EXPECT_FALSE(spec.default_value.empty());
+      }
+    }
+  }
+
+  auto const s1 = reg.suggest("ttest");
+  EXPECT_FALSE(s1.empty());
+  EXPECT_EQ(s1[0], "t_test");
+
+  auto const s2 = reg.suggest("plotscatter");
+  EXPECT_FALSE(s2.empty());
+  EXPECT_EQ(s2[0], "plot_scatter");
+
+  auto const s3 = reg.suggest("norm_test");
+  EXPECT_FALSE(s3.empty());
+  EXPECT_EQ(s3[0], "normality_test");
+
+  auto const s4 = reg.suggest("zzz_nonexistent_999");
+  EXPECT_TRUE(s4.empty());
+}

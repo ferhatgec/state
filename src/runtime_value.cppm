@@ -379,16 +379,26 @@ struct ParamSpec {
   std::string_view name;
   MaskType type_mask{std::to_underlying(TypeFlag::Any)};
   bool has_default{false};
+  std::string_view default_value{};
 
   constexpr ParamSpec(
     std::string_view n,
     MaskType m = std::to_underlying(TypeFlag::Any),
-    bool def = false
+    bool def = false,
+    std::string_view def_val = {}
   ) noexcept
-      : name{n}, type_mask{m}, has_default{def} {}
+      : name{n}, type_mask{m}, has_default{def}, default_value{def_val} {}
 
-  constexpr ParamSpec(std::string_view n, TypeFlag f, bool def = false) noexcept
-      : name{n}, type_mask{std::to_underlying(f)}, has_default{def} {}
+  constexpr ParamSpec(
+    std::string_view n,
+    TypeFlag f,
+    bool def = false,
+    std::string_view def_val = {}
+  ) noexcept
+      : name{n},
+        type_mask{std::to_underlying(f)},
+        has_default{def},
+        default_value{def_val} {}
 };
 
 template <typename T>
